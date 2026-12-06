@@ -371,7 +371,10 @@ class MysqlDriver implements iDriverDB {
 		
 		$fields = array();
 		while ($result = $stmt->fetch()) {
-			$fields[] = array('field' => $result['Field'], 'type' => $result['Type'], 'is_null' => $result['Null'], 'key' => $result['Key'], 'default_value' => ($result['Default'])? $result['Default'] : '', 'extra' => $result['Extra']);
+			$fields[] = array('field' => $result['Field'], 'type' => $result['Type'], 'is_null' => $result['Null'], 'key' => $result['Key'], 'default_value' => ($result['Default'])? $result['Default'] : '', 'extra' => $result['Extra'],
+				// the default as the server reports it: null when the column has none
+				// (default_value above turns null, '' and '0' all into '')
+				'default' => $result['Default']);
 		}
 		
 		return $fields;

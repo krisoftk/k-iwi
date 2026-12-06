@@ -13,4 +13,11 @@ require_once 'kpdo/imp/MysqlDriver.php';
 require_once 'kpdo/imp/MysqlStatement.php';
 require_once 'kpdo/imp/ODBCDriver.php';
 require_once 'kpdo/imp/ODBCStatement.php';
+
+/*
+ * SCHEMA (tables and columns known to the framework)
+ */
+require_once 'schema/FieldSchema.php';
+require_once 'schema/TableSchema.php';
+require_once 'schema/SchemaRepository.php';
 ?>

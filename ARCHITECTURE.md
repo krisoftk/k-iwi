@@ -53,6 +53,7 @@ Each entry point defines `KIWI_AREA` (`site`, `admin`, `cli`, `install`) and req
 3. Registry services, in this order: `load`, `config` (loads `config/config.ini`), `db` (KPDO,
    from `[database]`), `url`, `log`, `request`, `response` (+ security headers: CSP, XFO, HSTS),
    `session` (`SessionDB` if `setting.use_session_db`, otherwise `SessionCookie`), `auth`, `document`, `user`.
+   `schema` (`SchemaRepository`) right after `db` (site, admin, CLI): lazy, no query until used.
 4. API key: the `X-API-KEY` header or the `api_key` POST field calls `$user->loginByApiKey()` for this
    request only. A GET `api_key` is deliberately treated as invalid.
 5. Language: `krs_users.LANGUAGE` if set, otherwise `setting.language`. The default language is always loaded
@@ -139,6 +140,14 @@ The standard layout, which the generator also produces:
   Framework code always gets its connection this way, never assuming the main `$db`.
   `UtilityDB::getDBfromModule()` and `UtilityDB::ensureTable()` (create-if-missing) also exist.
 - `database.sql_mode` in config is applied to every MySQL connection (`KPDO::setSqlMode`).
+- **Schema** (`krsobjl/database/schema/`): `$this->schema->table($name [, $module])` → `TableSchema`
+  (module, `getConnection()`, `getFields()`, `getField()` case-insensitive, `getPrimaryKey()`,
+  `getSinglePrimaryKey()`, `getAutoIncrementField()`, `exists()`) of `FieldSchema` (KPDO `getType()`, `getDbType()`,
+  length/scale/unsigned, nullable, PK/unique/index/auto-increment, `getDefault()` null = none, `isRequired()`,
+  `getMetadata()` = krs_fields row). Structure from the table's own connection (`describeTable`, MySQL `DESCRIBE`);
+  krs_fields metadata attached by column name; if the DB can't describe it (ODBC, missing table) fields come from
+  krs_fields (`ATTRIBUTE` bitmask). Tables, described tables and connections cached per request; the connection
+  equal to config.ini's reuses `$db`. Only plain identifiers are described. Phase 1 of the K-iwi 2 schema/ORM work.
 
 ### Core tables (`krs_*`, created by `krsobjm/install/controller/step_1.php`)
 

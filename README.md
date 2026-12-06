@@ -44,6 +44,10 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
     the request's Host header.
   - The admin's entry point is `krsobjp/admin.php` (`admin/` sends there).
     See [Upgrading](#from-1x-to-20).
+  - `$this->schema`: the registered tables and their columns (type, length,
+    primary key, null, default, auto-increment) as objects, read from the
+    database each table lives on, with the metadata of `krs_fields` attached
+    (see [Tables and columns](#tables-and-columns-schema)).
   - `tools/cli.php`: runs a route of the user side from the command line, as
     a user and with that user's permissions (see
     [Command line](#command-line)).
@@ -377,6 +381,30 @@ K-iwi's own forms: data written by other programs, imports or APIs would
 otherwise run as HTML in the page (XSS). `esc()` doesn't escape twice the
 values Request already escaped. The generator does this for you; modules
 generated before this version should be generated again, or changed by hand.
+
+### Tables and columns (schema)
+
+`$this->schema`, in controllers and models, describes every table registered
+in `krs_tables` (the framework's and the ones added with **Admin > Tools >
+Import Tables**), with the structure read from the database the table lives
+on:
+
+```php
+$table = $this->schema->table('orders');          // null if not registered
+$id = $table->getSinglePrimaryKey();               // FieldSchema, null if none or composite
+
+foreach ($table->getFields() as $name => $field) {
+	$field->getType();       // KPDO type, for bindParam()
+	$field->getLength();     // e.g. 45 for varchar(45)
+	$field->isNullable();
+	$field->isRequired();    // not null, no default, not auto-increment
+	$field->getDefault();    // null if the column has none
+}
+
+$table->getConnection();   // the KPDO the table lives on (krs_databases)
+```
+
+Each table is read once per request, the first time it's asked for.
 
 ## ZIP, spreadsheets and PDF
 

@@ -139,6 +139,9 @@ KPDO::setSqlMode($config->get('database.sql_mode'));
 $db = new KPDO($config->get('database.driver'), $config->get('database.host'), $config->get('database.port'), $config->get('database.user'), $config->get('database.password'), $config->get('database.name'));
 $registry->set('db', $db);
 
+// Schema: the registered tables and their columns ($this->schema), read on first use
+$registry->set('schema', new SchemaRepository($registry));
+
 // Settings
 $config->set('config_url', HTTP_SERVER);
 $config->set('config_ssl', HTTPS_SERVER);

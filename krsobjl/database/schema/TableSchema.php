@@ -1,0 +1,119 @@
+<?php
+/**
+ * A table registered in krs_tables, as SchemaRepository describes it: where
+ * it is (module, connection of krs_databases) and its columns (FieldSchema),
+ * in the order of the table.
+ */
+final class TableSchema {
+	private $repository;
+	private $id;
+	private $name;
+	private $databaseId;
+	private $moduleId;
+	private $module;
+	private $fields = array();
+	private $fieldsByLowerName = array();
+	private $exists;
+
+	/**
+	 * $data: id, name, database_id, module_id, module (name, '' if none),
+	 * exists (false when the table is registered but the database doesn't
+	 * have it: the fields then come from krs_fields only).
+	 */
+	public function __construct(SchemaRepository $repository, array $data, array $fields) {
+		$this->repository = $repository;
+		$this->id         = (int) $data['id'];
+		$this->name       = (string) $data['name'];
+		$this->databaseId = (int) $data['database_id'];
+		$this->moduleId   = (int) $data['module_id'];
+		$this->module     = (string) $data['module'];
+		$this->exists     = !empty($data['exists']);
+
+		foreach ($fields as $field) {
+			$this->fields[$field->getName()] = $field;
+			$this->fieldsByLowerName[strtolower($field->getName())] = $field;
+		}
+	}
+
+	public function getId() {
+		return $this->id;
+	}
+
+	public function getName() {
+		return $this->name;
+	}
+
+	public function getDatabaseId() {
+		return $this->databaseId;
+	}
+
+	public function getModuleId() {
+		return $this->moduleId;
+	}
+
+	// name of the module the table belongs to, '' for none
+	public function getModule() {
+		return $this->module;
+	}
+
+	// false: registered, but the database doesn't have the table
+	public function exists() {
+		return $this->exists;
+	}
+
+	// the KPDO connection the table lives on (krs_databases), shared by all
+	// the tables of the same database during the request
+	public function getConnection() {
+		return $this->repository->connection($this->databaseId);
+	}
+
+	/**
+	 * @return FieldSchema[] name => field, in the order of the table
+	 */
+	public function getFields() {
+		return $this->fields;
+	}
+
+	public function getFieldNames() {
+		return array_keys($this->fields);
+	}
+
+	// case-insensitive, as MySQL column names are; null if there's no such column
+	public function getField($name) {
+		$key = strtolower((string) $name);
+
+		return isset($this->fieldsByLowerName[$key]) ? $this->fieldsByLowerName[$key] : null;
+	}
+
+	public function hasField($name) {
+		return $this->getField($name) !== null;
+	}
+
+	/**
+	 * @return FieldSchema[] the columns of the primary key, in table order
+	 */
+	public function getPrimaryKey() {
+		return array_values(array_filter($this->fields, function ($field) {
+			return $field->isPrimaryKey();
+		}));
+	}
+
+	// the only column of the primary key, null if there's none or more than one
+	public function getSinglePrimaryKey() {
+		$key = $this->getPrimaryKey();
+
+		return count($key) === 1 ? $key[0] : null;
+	}
+
+	// the column filled by the database (AUTO_INCREMENT), null if none
+	public function getAutoIncrementField() {
+		foreach ($this->fields as $field) {
+			if ($field->isAutoIncrement()) {
+				return $field;
+			}
+		}
+
+		return null;
+	}
+}
+?>
