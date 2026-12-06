@@ -1,0 +1,189 @@
+# K-iwi architecture
+
+Quick map of how the framework is put together. For installation, settings,
+themes, API keys and the generator from the user's side see `README.md`.
+
+## Directory layout
+
+| Dir | Role | Web-reachable |
+|---|---|---|
+| `krsobjp/` | **Public folder = DocumentRoot.** Entry points, JS, CSS, themes, fonts | yes |
+| `krsobjl/` | **Library**: engine, DB layer, system classes, misc libraries, generator templates | no (`.htaccess` deny) |
+| `krsobjm/` | **Modules** (MVC code): `standard`, `admin`, `common`, `error`, `install` + application modules | no |
+| `config/` | `config.ini` (DB, framework, setting, help), `admin.ini` | no |
+| `tools/` | CLI only: `api_key.php`, `upgrade.php` (they refuse non-CLI SAPI) | no |
+| `logs/`, `sessions/`, `backup/` | Runtime output (gitignored except `.gitkeep`/`.htaccess`) | no |
+| `krsobjd/` | Docs; `krsobjd/privati/` is private and gitignored | no |
+
+Naming: `krsobj` + `p`ublic / `l`ibrary / `m`odules / `d`ocs.
+
+## Entry points
+
+All three are plain front controllers that build a `Registry` by hand (no DI container).
+
+- `krsobjp/index.php`: the **site** ("standard" area). Default route `standard/home`.
+  Pre-action `standard/home/login`. Main language file `standard/<lang>.php`.
+- `krsobjp/admin/index.php`: the **admin**. Default route `admin/common/home`.
+  Pre-action `admin/common/home/login`. Uses `framework.theme_admin`.
+  Can be restricted to its own host (`setting.admin_host`).
+- `krsobjp/install/index.php`: the **installer** (`install/step_1`). Returns 403 once installed.
+
+Each entry point first requires its own `globals.php`, which the installer writes. It defines
+`HTTP(S)_SERVER`, `DIR_LIBRARY`, `DIR_MODULE`, `DIR_TEMPLATE`, `DIR_THEMES`, `DIR_LOGS`,
+`DIR_CONFIG`, etc. (see the `*.example` files). If `DIR_PUBLIC` is missing the request is
+redirected to the installer.
+
+### Bootstrap order (site; admin is the same minus API key and direct programs)
+
+1. `krsobjl/common/application_management.php`: global helper functions (`esc()`,
+   `csrf_token()`/`csrf_valid()`, `makePath()` theme URLs with `?v=mtime`, `publicPath()`,
+   `audit_log()`, trusted-proxy handling, `is_admin_host()`, fatal error handlers).
+2. `krsobjl/common/bootstrap.php`: `load_library()` requires **every** library listed in
+   `krsobjl/common/all_libraries.php`. There is no autoloader.
+3. Registry services, in this order: `load`, `config` (loads `config/config.ini`), `db` (KPDO,
+   from `[database]`), `url`, `log`, `request`, `response` (+ security headers: CSP, XFO, HSTS),
+   `session` (`SessionDB` if `setting.use_session_db`, otherwise `SessionCookie`), `auth`, `document`, `user`.
+4. API key: the `X-API-KEY` header or the `api_key` POST field calls `$user->loginByApiKey()` for this
+   request only. A GET `api_key` is deliberately treated as invalid.
+5. Language: `krs_users.LANGUAGE` if set, otherwise `setting.language`. The default language is always loaded
+   first as a fallback.
+6. `Front` + pre-action, then routing from `?route=`, then `dispatch($action, error/not_found)`, then `$response->output()`.
+   Session timeout: the request goes to `error/timeout` (or `error/timeout/kajax` for XHR).
+   Requests with `?route=...&pattern=direct` are **direct programs**: a PHP file under `DIR_MODULE`
+   included as-is, but only if it is registered in `krs_progs` and the user has permission on it.
+
+## Engine (`krsobjl/engine/`)
+
+Derived in spirit from a classic PHP MVC registry pattern, rewritten from scratch:
+
+- `Registry`: a key/value bag. `Controller`, `Model`, `Loader` and `Install` expose it through
+  `__get`, so code writes `$this->db`, `$this->user`, `$this->model_x_y`, and so on.
+- `PathResolver::resolve($route, 'controller'|'model')` is the **only** route→file mapping.
+  Route `area/seg1/seg2/.../method`: it walks `DIR_MODULE/<area>/<kind>/` while the segments are
+  directories and stops at the first `<seg>.php`. The remaining segment becomes the method (default `index`).
+  Class name = `Controller`|`Model` + the ucfirst of each consumed segment with non-alphanumerics stripped.
+  - `admin/user/user/update` → `krsobjm/admin/controller/user/user.php`, `ControllerAdminUserUser::update()`
+  - `standard/home/login` → `krsobjm/standard/controller/home.php`, `ControllerStandardHome::login()`
+  - Model `standard/menu` → `krsobjm/standard/model/menu.php`, `ModelStandardMenu`, registered as `model_standard_menu`
+  - `..`, empty and `.` segments are dropped. `PathResolver::area()` gives the first segment.
+- `Action`: a resolved route (file, class, method, args).
+- `Front::dispatch()`: runs the pre-actions; the first one that returns an `Action` replaces the request.
+  It then loops while controllers `return $this->forward(...)`. A missing file or method goes once to the
+  not-found action.
+- `Controller`: `forward()`, `redirect()` (exits), `render()`. `render()` runs each `$this->children`
+  route (header, footer…) into `$data[basename(route)]`, extracts `$this->data` and includes
+  `DIR_MODULE . $this->template` (a `.tpl` that is plain PHP). The output is usually passed to
+  `$this->response->setOutput()`.
+- `ApiController extends Controller`: `authorize('POST')` (method + `isApiAuthenticated()`),
+  `respond()`/`fail()` with standard JSON `{result, stato, id, msg}`.
+- `Model`: just registry access.
+- `Loader` (`$this->load`): `model()`, `library()`, `language()`, `config()`,
+  `database($name, ...)` (registers `database_<name>`), `ext()`.
+
+## Modules (`krsobjm/<module>/`)
+
+The standard layout, which the generator also produces:
+
+```
+<module>/
+  controller/<name>.php        ControllerModuleName
+  model/<name>.php             ModelModuleName
+  view/<name>.tpl              (or view/themes/<theme>/<name>.tpl)
+  language/<english|italian|bulgarian>/<name>.php   fills $_['key'] = '...'
+  installation/install.php     class <Module>Install extends Install
+  installation/menu_<table>.php  generator menu items: [item title, prog title, prog, parent, pattern]
+```
+
+- Framework areas: `standard` (site shell: home, header, footer, menu, login/logout),
+  `admin` (admin controllers under `common/ design/ extension/ localisation/ setting/ tool/ user/`),
+  `common` (scheduler, language model), `error` (not_found, timeout), `install`.
+- **Install/uninstall** from Admin > Extensions > Modules (`admin/extension/module`), which scans
+  `DIR_MODULE/*/installation/install.php`. The `Install` base class (`krsobjl/system/install.php`) provides
+  `createModule`, `createDB`, `createTable`, `createProg`, `createMenu`, `insertGroups`,
+  `insertprogsgroups`, `insertUser`, `startInstall()`/`startUninstall()` and `definitions()`
+  (a dry run used by `tools/upgrade.php --sync-programs`). Module names are unique.
+- A module that has an installer but is not installed (not in `krs_modules`) is unreachable even
+  if its files exist (`ModelStandardMenu::is_route_module_available`).
+- Themes: a controller picks `.../view/themes/<framework.theme>/x.tpl` if it exists, otherwise `default`.
+  Static theme assets are in `krsobjp/themes/<theme>/` (admin: `krsobjp/themes/admin/<theme>/`), with
+  URLs built by `makePath()`. Site themes: `kiwi` (current), `dashboard`, `dashboard_2.0`, `default`.
+- Front-end: the site is a single-page shell. Menu links call `actionKAJAX(url, ...)`
+  (`krsobjp/js/ajax/kajax.js`), which loads controller output into the body via XHR and
+  sends the CSRF token. jQuery, Bootstrap and plugins are in `krsobjp/js`.
+
+## Database layer (`krsobjl/database/`)
+
+- `KPDO`: its own PDO-like abstraction with drivers in `kpdo/imp/` (`MysqlDriver` on mysqli, `ODBCDriver`).
+  It is **not** PHP's PDO. Errors throw `KPDOException`.
+- **Table placeholders**: SQL uses `t:<name>` and every table must be bound:
+  ```php
+  $stmt = $db->prepare("SELECT * FROM t:krs_users WHERE ID = :id");
+  $stmt->bindTable("krs_users", "krs_users" /*, alias */);
+  $stmt->bindParam(":id", $id, KPDO::TYPE_INTEGER);
+  $stmt->execute();  $row = $stmt->fetch(KPDO::FETCH_ASSOC);
+  ```
+  Parameters are escaped and inlined by the driver (text types go through `real_escape_string`, numerics are validated).
+  A missing `t:` binding throws.
+- **Multi-database**: every table is registered in `krs_tables` → `krs_databases` (driver, host, credentials).
+  `UtilityDB::getDBfromTable('krs_x' [, module])` returns the KPDO connection that owns that table.
+  Framework code always gets its connection this way, never assuming the main `$db`.
+  `UtilityDB::getDBfromModule()` and `UtilityDB::ensureTable()` (create-if-missing) also exist.
+- `database.sql_mode` in config is applied to every MySQL connection (`KPDO::setSqlMode`).
+
+### Core tables (`krs_*`, created by `krsobjm/install/controller/step_1.php`)
+
+- Metadata: `krs_databases`, `krs_tables`, `krs_fields`, `krs_types`, `krs_modules` (tree via `PARENT_ID`).
+- Users/ACL: `krs_users`, `krs_usergroups`, `krs_user_usergroup_map`, `krs_users_modules_map`,
+  `krs_usergroups_modules_map`, `krs_progs`, `krs_progs_modules_map`, `krs_progs_usergroups_map`,
+  `krs_users_auth` (PIN/RFID hashes), `krs_api_keys` (SHA-256 only), `krs_login_attempts`.
+- Menu: `krs_menu_type`, `krs_menuitems`, `krs_progs_menuitems_map`, `krs_menutype_modules_map`.
+- Other: `krs_session`, `krs_languages`, `krs_scheduler`.
+
+## Security model
+
+- **Authentication** (`krsobjl/authentication/auth.php`, `krsobjl/system/user.php`): bcrypt passwords
+  (old salted sha1 hashes are upgraded on login), login lockout via `krs_login_attempts`, PIN/RFID login,
+  API keys. `User` holds details + groups.
+- **Permissions = programs**: a `krs_progs` row (`PROG` + module via `krs_progs_modules_map`, `PATTERN`
+  `mvc` or `''`/`direct`) is granted to groups with READ/WRITE/EXECUTION(=delete) flags
+  (`Auth::PERM_READ=4, PERM_WRITE=2, PERM_DELETE=1`; `hasPermission($progId, $mode)` = at least those bits).
+- **Site pre-action** (`ControllerStandardHome::login`), deny by default:
+  1. `admin`/`install` routes → not_found.
+  2. POST without an API key needs a valid CSRF token (otherwise `expired`).
+  3. Whitelisted public routes (compared on the resolved file + method, not on strings).
+  4. Logged in → `ModelStandardMenu::can_run($user, $route)`: the module must be installed; **all progs
+     registered on the same controller file** count; the required level comes from the method:
+     `const ACCESS = ['method' => 'read'|'write'|'delete'|'login']` on the controller, otherwise
+     `index|autocomplete*|get*|search*|list*|view*` = read, `delete*` = delete, anything else = write.
+     A controller with no prog runs only if the method is `login` or the area is `standard|common|error`.
+  5. Not logged in → redirect to login (JSON 401 / KAJAX timeout as appropriate).
+- **Admin pre-action** (`ControllerAdminCommonHome::login`): only `admin`/`error` routes; the user must be in
+  a group of the module `admin` (`canAccessModule('admin')`, checked on every request); a session `token`
+  is required in the URL; a forced password change is applied; `logs/audit.txt` gets every POST and
+  install/uninstall/delete/download.
+- **Output**: `Request` HTML-escapes all superglobals on input; templates must still use `esc()` for DB values,
+  and `json_encode()` inside JS.
+- Admin and site share the same session; `setting.admin_host` separates their origins.
+
+## Other subsystems
+
+- **Scheduler**: cron calls `index.php?route=common/scheduler` with `X-API-KEY`. Jobs in `krs_scheduler` are
+  routes, fired asynchronously over a socket with the same key.
+- **Code generator**: Admin > Tools > Generator (`admin/tool/generator`) reads a registered table and writes a
+  full module from the `krsobjl/generator/*.dat` templates (CRUD list/form, pagination, autocomplete,
+  installer, menu, languages).
+- **Misc libraries** (`krsobjl/misc/`, plain PHP, no Composer): `KReader` (csv/xls/xlsx/xml/SpreadsheetML),
+  `KWriter`, `KPdf`, `KZip`, `KImport`, `KDownload`, `KParser`, `kout`, `utf8_*`, `Pagination`.
+- **Mail**: `krsobjl/system/mail.php`. **Log**: `Log` writes to `DIR_LOGS` (`setting.file_log`).
+- **Admin tools**: settings editor (backs up `config.ini` to `config/backup/`), backup/restore to `backup/`,
+  error log viewer, import tables, languages, themes, users/groups.
+- **CLI**: `php tools/api_key.php create|list|revoke`, `php tools/upgrade.php --database=X [--apply]`
+  (pre-1.0 → 1.0 schema, `--sync-programs=<modules>`).
+
+## Conventions
+
+- PHP 8, no Composer, no namespaces, no autoload: new library files must be required from the matching
+  `krsobjl/<lib>/<lib>.php` aggregator.
+- Code comments and commit messages are in English. Languages shipped: english, italian, bulgarian.
+- Keep the generated-module conventions (route = `module/table[/method]`, prog per controller) so the
+  permission checks keep working without extra code.

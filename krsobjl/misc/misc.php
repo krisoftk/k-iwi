@@ -17,8 +17,6 @@ require_once 'kpdf/KPdf.php';
 /* LIBRARY KZIP */
 require_once 'kzip/KZip.php';
 
-/* LIBRARY KREPORT */
-require_once 'kreport/KReport.php';
 
 /* HELPER */
 require_once 'kout.php';

@@ -166,7 +166,6 @@
 			<button type="button" class="nav-group-toggle" aria-expanded="true" aria-controls="nav-extension"><span><?php echo $text_extension; ?></span><svg class="nav-chevron" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
 			<div class="nav-group-items" id="nav-extension"><div class="nav-group-inner">
 				<a href="<?php echo $module; ?>" class="nav-item" data-route="admin/extension/module"><?php echo $text_module; ?></a>
-				<a href="<?php echo $report; ?>" class="nav-item" data-route="admin/extension/report"><?php echo $text_report; ?></a>
 			</div></div>
 		</div>
 		<div class="nav-group" data-group="system">

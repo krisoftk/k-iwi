@@ -334,14 +334,6 @@ if (table_exists($db, 'krs_session')) {
 	}
 }
 
-if (table_exists($db, 'krs_rpt_token') && ($n = count_rows($db, 'krs_rpt_token', 'EXPIRE < NOW()'))) {
-	if ($apply) {
-		$db->exec("DELETE FROM krs_rpt_token WHERE EXPIRE < NOW()");
-	}
-
-	change("krs_rpt_token: $n expired token(s) removed");
-}
-
 if (table_exists($db, 'krs_users_ip_rules')) {
 	$n = count_rows($db, 'krs_users_ip_rules');
 	$enabled = count_rows($db, 'krs_users_ip_rules', 'ENABLED <> 0');

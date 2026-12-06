@@ -38,10 +38,6 @@ require_once(DIR_LIBRARY . 'common/bootstrap.php');
 // Registry
 $registry = new Registry();
 
-// KReport
-$kreport = new KReport($registry);
-$registry->set('kreport', $kreport);
-
 // Loader
 $loader = new Loader($registry);
 $registry->set('load', $loader);

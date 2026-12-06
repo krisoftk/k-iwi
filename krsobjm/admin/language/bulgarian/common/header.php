@@ -14,7 +14,6 @@ $_['text_localisation'] = 'Локализация';
 $_['text_logged'] = 'Влезли сте като <span>%s</span>';
 $_['text_logout'] = 'Изход';
 $_['text_module'] = 'Модули';
-$_['text_report'] = 'Отчети';
 $_['text_home'] = 'Начало';
 $_['text_setting'] = 'Настройки';
 $_['text_support'] = 'Форум за поддръжка';

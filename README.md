@@ -55,7 +55,7 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
     MySQL/MariaDB or ODBC databases through KPDO (bound parameters, utf8mb4),
     sessions in the database or in files, API keys and a scheduler.
   - Admin: users and user groups with Read / Write / Delete levels per
-    program, modules, reports, languages with downloadable/uploadable
+    program, modules, languages with downloadable/uploadable
     language packs, Settings (config.ini through forms or a text editor,
     with backups), site and admin themes, database Backup / Restore, error
     log, audit trail, and a code generator for CRUD modules.

@@ -17,7 +17,6 @@ $_['text_default_value']    = 'Predefinito';
 $_['tab_database']          = 'Database';
 $_['tab_framework']         = 'Aspetto';
 $_['tab_setting']           = 'Sistema';
-$_['tab_report']            = 'Report';
 $_['tab_help']              = 'Aiuto';
 $_['tab_editor']            = 'Editor config.ini';
 $_['tab_backup']            = 'Backup';
@@ -60,8 +59,6 @@ $_['entry_setting_login_max_attempts_user'] = 'Tentativi per utente';
 $_['entry_setting_scheduler_ssl_verify']  = 'Scheduler: verifica il certificato';
 $_['entry_setting_trusted_proxies']       = 'Reverse proxy fidati';
 $_['entry_setting_admin_host']            = 'Dominio dell\'admin';
-$_['entry_report_time_expire']            = 'Validità dei link ai report';
-$_['entry_report_base_url']               = 'Indirizzo di BIRT';
 $_['entry_help_framework']                = 'Link "Framework"';
 $_['entry_help_documentation']            = 'Link "Documentazione"';
 $_['entry_help_support']                  = 'Link "Forum di supporto"';
@@ -84,7 +81,6 @@ $_['help_setting_login_max_attempts_user'] = 'Password sbagliate per lo stesso u
 $_['help_setting_scheduler_ssl_verify']   = 'No solo con un certificato autofirmato. Predefinito: Sì.';
 $_['help_setting_admin_host']             = 'Consigliato in produzione: un dominio solo per l\'admin (es. admin.esempio.it), che punta alla stessa installazione. Dopo il salvataggio l\'admin risponde solo lì (da questo indirizzo sparisce: verifica prima che il nuovo dominio funzioni) e il sito mai lì. Vuoto = admin sotto /admin/ del sito.';
 $_['help_setting_trusted_proxies']        = 'Solo se K-iwi sta dietro un reverse proxy o un bilanciatore: i suoi indirizzi (IP o reti, es. 10.0.0.5, 172.16.0.0/12), separati da virgole. I suoi header X-Forwarded-Proto e X-Forwarded-For danno l\'https e il vero indirizzo del client. Vuoto = nessun proxy.';
-$_['help_report_time_expire']             = 'Secondi.';
 $_['help_help_framework']                 = 'Voci del menu Aiuto dell\'admin. Vuoto = voce nascosta.';
 $_['help_help_vendor']                    = 'Nel menu ha il nome di framework.author.';
 

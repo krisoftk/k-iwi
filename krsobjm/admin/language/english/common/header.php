@@ -14,7 +14,6 @@ $_['text_localisation'] = 'Localisation';
 $_['text_logged'] = 'Logged in as <span>%s</span>';
 $_['text_logout'] = 'Log out';
 $_['text_module'] = 'Modules';
-$_['text_report'] = 'Reports';
 $_['text_home'] = 'Home';
 $_['text_setting'] = 'Settings';
 $_['text_support'] = 'Support Forum';

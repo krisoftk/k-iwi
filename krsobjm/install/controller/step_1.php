@@ -106,8 +106,6 @@ class ControllerInstallStep1 extends Controller {
 			('krs_languages', 1, 1),
 			('krs_scheduler', 1, 1),
 			('krs_users_auth', 1, 1),
-			('krs_rpt_report', 1, 1),
-			('krs_rpt_token', 1, 1),
 			('krs_api_keys', 1, 1),
 			('krs_login_attempts', 1, 1)
 		");
@@ -207,26 +205,17 @@ class ControllerInstallStep1 extends Controller {
 			('PIN', '" . (KPDO::PRIMARY_KEY|KPDO::NOT_NULL) . "', 2, 16),
 			('TAG', '" . (KPDO::PRIMARY_KEY|KPDO::NOT_NULL) . "', 2, 16),
 			('ID', '" . (KPDO::PRIMARY_KEY|KPDO::NOT_NULL|KPDO::AUTO_INCREMENT) . "', 1, 17),
-			('PROG_ID', '" . (KPDO::NOT_NULL) . "', 1, 17),
-			('NAME', '" . (KPDO::NOT_NULL) . "', 2, 17),
+			('USER_ID', '" . (KPDO::NOT_NULL) . "', 1, 17),
+			('KEY_HASH', '" . (KPDO::NOT_NULL|KPDO::UNIQUE) . "', 2, 17),
+			('KEY_PREFIX', '" . (KPDO::NOT_NULL) . "', 2, 17),
 			('DESCRIPTION', null, 2, 17),
-			('URL', '" . (KPDO::NOT_NULL) . "', 2, 17),
-			('TOKEN', '" . (KPDO::PRIMARY_KEY|KPDO::NOT_NULL) . "', 2, 18),
-			('REPORT_ID', '" . (KPDO::NOT_NULL) . "', 1, 18),
+			('ACTIVE', '" . (KPDO::NOT_NULL) . "', 3, 17),
+			('CREATED', '" . (KPDO::NOT_NULL) . "', 2, 17),
+			('LAST_USED', null, 2, 17),
+			('ID', '" . (KPDO::PRIMARY_KEY|KPDO::NOT_NULL|KPDO::AUTO_INCREMENT) . "', 1, 18),
+			('USERNAME', '" . (KPDO::NOT_NULL) . "', 2, 18),
 			('IP', '" . (KPDO::NOT_NULL) . "', 2, 18),
-			('EXPIRE', '" . (KPDO::NOT_NULL) . "', 6, 18),
-			('ID', '" . (KPDO::PRIMARY_KEY|KPDO::NOT_NULL|KPDO::AUTO_INCREMENT) . "', 1, 19),
-			('USER_ID', '" . (KPDO::NOT_NULL) . "', 1, 19),
-			('KEY_HASH', '" . (KPDO::NOT_NULL|KPDO::UNIQUE) . "', 2, 19),
-			('KEY_PREFIX', '" . (KPDO::NOT_NULL) . "', 2, 19),
-			('DESCRIPTION', null, 2, 19),
-			('ACTIVE', '" . (KPDO::NOT_NULL) . "', 3, 19),
-			('CREATED', '" . (KPDO::NOT_NULL) . "', 2, 19),
-			('LAST_USED', null, 2, 19),
-			('ID', '" . (KPDO::PRIMARY_KEY|KPDO::NOT_NULL|KPDO::AUTO_INCREMENT) . "', 1, 20),
-			('USERNAME', '" . (KPDO::NOT_NULL) . "', 2, 20),
-			('IP', '" . (KPDO::NOT_NULL) . "', 2, 20),
-			('TIME', '" . (KPDO::NOT_NULL) . "', 1, 20)
+			('TIME', '" . (KPDO::NOT_NULL) . "', 1, 18)
 		");
 		$stmt->bindTable("krs_fields", "krs_fields");
 		$stmt->execute();
