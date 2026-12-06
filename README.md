@@ -37,6 +37,27 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
 
 ## Release log
 
+- **1.1** (not released yet) — libraries in plain PHP, upgrades from older
+  versions.
+  - New libraries, needing only zlib and iconv (see
+    [ZIP, spreadsheets and PDF](#zip-spreadsheets-and-pdf)): `KZip` reads
+    and writes ZIP archives with the methods of `ZipArchive`; `KReader`,
+    rewritten without PHPExcel, reads XLSX, XLS 97-2003, XML Spreadsheet
+    2003 and CSV with the same methods and callback as before; `KPdf`
+    places text in millimetres over a background image, with the methods
+    of the earlier mPDF-based `KPdf`.
+  - `database.sql_mode` in `config.ini` (also in Admin > Settings): the SQL
+    mode of every MySQL connection, e.g. `NO_ENGINE_SUBSTITUTION` for
+    applications written for servers without the strict mode. Empty or
+    missing keeps the server's mode.
+  - `tools/upgrade.php` upgrades a database made before 1.0 in place: a
+    report first, changes only with `--apply`; `--repoint` for a copy of a
+    database, `--sync-programs` registers the programs listed by the
+    module installers (see
+    [Upgrading from an older version](#upgrading-from-an-older-version)).
+  - Removed the unused third-party `Spreadsheet_Excel_Reader`.
+  - Removed the report pages (Admin > Extensions > Reports) and the
+    `[report]` settings.
 - **1.0.1** (2026-11-13) — fixes.
   - Plain HTML forms posted to the site (a print in a new tab, an export, an
     upload through an iframe) get the CSRF token too, so they are no longer
