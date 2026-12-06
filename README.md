@@ -37,6 +37,15 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
 
 ## Release log
 
+- **2.0** (in development) — features from the K-iwi 2 line.
+  - `tools/cli.php`: runs a route of the user side from the command line, as
+    a user and with that user's permissions (see
+    [Command line](#command-line)).
+  - The scheduler runs from cron on the command line, each job as a separate
+    command line run without HTTP; only one scheduler run at a time
+    (`logs/scheduler.lock`), over HTTP too.
+  - The "page not found" answers with HTTP 404 (still 200 to KAJAX calls,
+    like "forbidden").
 - **1.1.0** (2026-12-06) — libraries in plain PHP, upgrades from older
   versions.
   - New libraries, needing only zlib and iconv (see
@@ -184,11 +193,31 @@ Each row of `krs_databases` also carries the user and password the framework
 opens those tables with (not the ones of `config.ini`): the report tries
 them, without printing them, and tells if they can't open the database.
 
+## Command line
+
+`tools/cli.php` runs a route of the user side from the command line, without
+a web server and without HTTP, as an existing user and with that user's
+permissions (the same checks as on the site; the admin's routes don't exist
+there):
+
+```sh
+php tools/cli.php <route> --user=<username> [name=value ...]
+php tools/cli.php mymodule/export/run --user=system year=2026
+```
+
+Every `name=value` becomes a GET parameter of the request. The page goes to
+standard output, errors to standard error and to the error log. The exit code
+is 1 when the route answers with an HTTP error (403 without permission, 404
+for a route that doesn't exist). No password is asked: whoever can run PHP on
+the server can already read `config/config.ini`. No session is started.
+Run it as the web server's user (e.g. `crontab -u www-data -e`), so the files
+it writes stay usable by the site.
+
 ## API keys and the scheduler
 
 Every route of the user side requires a login. Machine-to-machine callers
-(external systems, the cron that drives the scheduler) authenticate with an
-API key instead of a session. A key belongs to a user and grants exactly that
+(external systems, the scheduler when cron calls it over HTTP) authenticate
+with an API key instead of a session. A key belongs to a user and grants exactly that
 user's permissions; only its SHA-256 hash is stored in the database.
 
 Manage keys from the command line:
@@ -227,15 +256,29 @@ POST https://yourserver/index.php?route=mymodule/api/orders/insert
 X-API-KEY: <key>
 ```
 
-The scheduler runs the jobs listed in `krs_scheduler` and must be called with
-a key, typically from cron with a dedicated "system" user; it passes the same
-key on to every job it starts:
+The scheduler runs the jobs listed in `krs_scheduler`, typically from cron
+with a dedicated "system" user. The recommended way is the command line:
+
+```cron
+*/5 * * * * php /path/to/k-iwi/tools/cli.php common/scheduler --user=system > /dev/null 2>&1
+```
+
+Each job then starts as a separate command line run, as the same user, without
+going through the web server (no certificate, no timeouts of the web server).
+It needs PHP's `exec()` (`popen()` on Windows) to be enabled.
+
+Only one scheduler run at a time: a run that finds another one still going
+(lock on `logs/scheduler.lock`) does nothing, so the same jobs never start
+twice.
+
+The scheduler can also be called over HTTP with a key; it passes the same key
+on to every job it starts:
 
 ```cron
 */5 * * * * curl -s -H "X-API-KEY: <key>" "https://yourserver/index.php?route=common/scheduler" > /dev/null
 ```
 
-The scheduler starts each job with a request to this same installation,
+Over HTTP the scheduler starts each job with a request to this same installation,
 sending the key in the `X-API-KEY` header (so it never shows up in the web
 server's access logs). With `setting.use_ssl = "1"` the request goes over
 https and the server certificate is verified; on a server with a self-signed

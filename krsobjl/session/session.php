@@ -1,6 +1,7 @@
 <?php
 require_once 'session_db.php';
 require_once 'session_cookie.php';
+require_once 'session_memory.php';
 
 // Settings shared by SessionCookie and SessionDB, to call before
 // session_start(): PHP rejects session IDs it didn't issue itself (session

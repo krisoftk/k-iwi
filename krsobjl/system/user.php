@@ -10,6 +10,7 @@ class User {
 	private $details;
 	private $apiKey = null;
 	private $apiAuthenticated = false;
+	private $cliAuthenticated = false;
 
 	public function __construct($registry) {
 		$this->session = $registry->get('session');
@@ -72,6 +73,34 @@ class User {
 		$this->apiAuthenticated = true;
 
 		return true;
+	}
+
+	// Command line (tools/cli.php): the run acts as this user, with their
+	// permissions, for the current process only. No password: only the
+	// command line entry point calls it.
+	public function loginForCli($username) {
+		$this->cliAuthenticated = false;
+
+		if (PHP_SAPI !== 'cli') {
+			return false;
+		}
+
+		$user = $this->auth->auth_get_active_user($username);
+
+		if (!$user) {
+			$this->details = null;
+
+			return false;
+		}
+
+		$this->details = $user;
+		$this->cliAuthenticated = true;
+
+		return true;
+	}
+
+	public function isCliAuthenticated() {
+		return $this->cliAuthenticated;
 	}
 
 	// login refused because of too many failed attempts (see Auth)

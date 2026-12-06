@@ -11,7 +11,7 @@ themes, API keys and the generator from the user's side see `README.md`.
 | `krsobjl/` | **Library**: engine, DB layer, system classes, misc libraries, generator templates | no (`.htaccess` deny) |
 | `krsobjm/` | **Modules** (MVC code): `standard`, `admin`, `common`, `error`, `install` + application modules | no |
 | `config/` | `config.ini` (DB, framework, setting, help), `admin.ini` | no |
-| `tools/` | CLI only: `api_key.php`, `upgrade.php` (they refuse non-CLI SAPI) | no |
+| `tools/` | CLI only: `cli.php` (entry point), `api_key.php`, `upgrade.php` (they refuse non-CLI SAPI) | no |
 | `logs/`, `sessions/`, `backup/` | Runtime output (gitignored except `.gitkeep`/`.htaccess`) | no |
 | `krsobjd/` | Docs; `krsobjd/privati/` is private and gitignored | no |
 
@@ -26,6 +26,10 @@ All three are plain front controllers that build a `Registry` by hand (no DI con
 - `krsobjp/admin/index.php`: the **admin**. Default route `admin/common/home`.
   Pre-action `admin/common/home/login`. Uses `framework.theme_admin`.
   Can be restricted to its own host (`setting.admin_host`).
+- `tools/cli.php`: the **command line**. `php tools/cli.php <route> --user=<name> [k=v ...]`. Same bootstrap as the
+  site, but with `SessionMemory` (no PHP session), `User::loginForCli()` (existing, enabled user, no password)
+  and the site's pre-action, so permissions apply as on the web. Defines `KIWI_CLI` (its own path).
+  Output buffered; exit 1 if the final HTTP status is >= 400.
 - `krsobjp/install/index.php`: the **installer** (`install/step_1`). Returns 403 once installed.
 
 Each entry point first requires its own `globals.php`, which the installer writes. It defines
@@ -167,7 +171,9 @@ The standard layout, which the generator also produces:
 
 ## Other subsystems
 
-- **Scheduler**: cron calls `index.php?route=common/scheduler` with `X-API-KEY`. Jobs in `krs_scheduler` are
+- **Scheduler**: cron runs `php tools/cli.php common/scheduler --user=<system user>` (jobs start as separate CLI runs
+  via `exec`/`popen`), or calls `index.php?route=common/scheduler` with `X-API-KEY`. One run at a time
+  (`flock` on `logs/scheduler.lock`). Over HTTP, jobs in `krs_scheduler` are
   routes, fired asynchronously over a socket with the same key.
 - **Code generator**: Admin > Tools > Generator (`admin/tool/generator`) reads a registered table and writes a
   full module from the `krsobjl/generator/*.dat` templates (CRUD list/form, pagination, autocomplete,
@@ -177,7 +183,7 @@ The standard layout, which the generator also produces:
 - **Mail**: `krsobjl/system/mail.php`. **Log**: `Log` writes to `DIR_LOGS` (`setting.file_log`).
 - **Admin tools**: settings editor (backs up `config.ini` to `config/backup/`), backup/restore to `backup/`,
   error log viewer, import tables, languages, themes, users/groups.
-- **CLI**: `php tools/api_key.php create|list|revoke`, `php tools/upgrade.php --database=X [--apply]`
+- **CLI**: `php tools/cli.php <route> --user=<name>`, `php tools/api_key.php create|list|revoke`, `php tools/upgrade.php --database=X [--apply]`
   (pre-1.0 → 1.0 schema, `--sync-programs=<modules>`).
 
 ## Conventions

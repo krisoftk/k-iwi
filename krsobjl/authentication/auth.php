@@ -333,6 +333,31 @@ class Auth {
 		return false;
 	}
 
+	// Active user with the given username, with their groups, without any
+	// password: only for the command line (tools/cli.php), where whoever runs
+	// PHP on the server is already trusted (they can read config.ini).
+	public function auth_get_active_user($username) {
+		if (!is_string($username) || $username === '' || !($db = UtilityDB::getDBfromTable("krs_users"))) {
+			return false;
+		}
+
+		$stmt_user = $db->prepare("SELECT ID FROM t:krs_users WHERE USERNAME = :username");
+		$stmt_user->bindTable("krs_users", "krs_users");
+		$stmt_user->bindParam(":username", $username, KPDO::TYPE_VARCHAR);
+		$stmt_user->execute();
+
+		$db_user = $stmt_user->fetch(KPDO::FETCH_ASSOC);
+
+		if (!$db_user) {
+			return false;
+		}
+
+		$details = $this->auth_get_details($db_user['ID']);
+
+		// same check as the login and the API keys: a disabled user can't run
+		return ($details && !empty($details['ACTIVATION'])) ? $details : false;
+	}
+
 	public function auth_get_details($user_id) {
 		if (isset($user_id)) {
 		

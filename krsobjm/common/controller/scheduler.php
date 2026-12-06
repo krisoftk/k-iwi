@@ -2,19 +2,87 @@
 class ControllerCommonScheduler extends Controller { 
 	private $error = array();
 	
-	// Called by cron with the API key of a system user, in the header:
-	//   curl -s -H "X-API-KEY: <key>" "https://host/index.php?route=common/scheduler"
-	// The same key is passed to the jobs, which are normal routes and so go
-	// through the login check of the public bootstrap like any other request.
-	public function index() {		
-		if (!$this->user->isApiAuthenticated()) {
+	// Called by cron, in one of two ways:
+	//
+	// - command line (recommended), as a system user:
+	//     php tools/cli.php common/scheduler --user=<username>
+	//   each job starts as a separate command line run, as the same user: no
+	//   web server, no HTTP, no certificate;
+	// - HTTP, with the API key of a system user in the header:
+	//     curl -s -H "X-API-KEY: <key>" "https://host/index.php?route=common/scheduler"
+	//   each job starts with a request to this installation, with the same key.
+	//
+	// Either way the jobs are normal routes and go through the same access
+	// checks as any other request.
+	public function index() {
+		if (!$this->user->isApiAuthenticated() && !$this->user->isCliAuthenticated()) {
 			http_response_code(401);
-			$this->response->setOutput('The scheduler must be called with a valid API key (X-API-KEY header).');
+			$this->response->setOutput('The scheduler must be called from the command line (tools/cli.php) or with a valid API key (X-API-KEY header).');
+			return;
+		}
+
+		// A run still going (a slow job start, a cron every minute) and the
+		// next one would start the same jobs twice: only one at a time.
+		$lock = $this->acquireLock();
+
+		if (!$lock) {
 			return;
 		}
 
 		$this->load->model('common/scheduler');
 		$this->check_scheduler();
+
+		flock($lock, LOCK_UN);
+		fclose($lock);
+	}
+
+	// Exclusive, non-blocking lock on logs/scheduler.lock, released by PHP
+	// even if the run dies. false if another run holds it (nothing to do) or
+	// the file can't be opened (written in the error log).
+	private function acquireLock() {
+		$file = DIR_LOGS . 'scheduler.lock';
+		$lock = @fopen($file, 'c');
+
+		if (!$lock) {
+			$this->log->write('Scheduler: cannot open ' . $file . ', no job started');
+
+			return false;
+		}
+
+		if (!flock($lock, LOCK_EX | LOCK_NB)) {
+			fclose($lock);
+
+			return false;
+		}
+
+		return $lock;
+	}
+
+	// Starts the job as a separate command line run (tools/cli.php), as the
+	// same user, and doesn't wait for it. The route comes from krs_scheduler
+	// and the arguments are escaped: they can't add commands.
+	private function execCliInBackground($route) {
+		$command = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(KIWI_CLI) . ' ' . escapeshellarg($route) . ' ' . escapeshellarg('--user=' . $this->user->getUsername());
+
+		if (stripos(PHP_OS, 'WIN') === 0) {
+			$process = function_exists('popen') ? @popen('start "" /B ' . $command . ' > NUL 2>&1', 'r') : false;
+
+			if ($process) {
+				pclose($process);
+
+				return true;
+			}
+		} elseif (function_exists('exec')) {
+			$result = null;
+
+			if (@exec($command . ' > /dev/null 2>&1 &', $output, $result) !== false && $result === 0) {
+				return true;
+			}
+		}
+
+		$this->log->write('Scheduler: cannot start the job ' . $route . ' from the command line (exec/popen disabled or failed)');
+
+		return false;
 	}
 	
 	// Sends the request to the job and doesn't wait for the response
@@ -75,13 +143,17 @@ class ControllerCommonScheduler extends Controller {
 		return true;
 	}
 
+	private function startJob($route) {
+		return $this->user->isCliAuthenticated() ? $this->execCliInBackground($route) : $this->execInBackground($route);
+	}
+
 	private function check_scheduler() {
 		$jobs=$this->model_common_scheduler->get_jobs();
 		foreach ($jobs as $job) {		
 			// LAST_RUN only if the job really started: otherwise a job that
 			// didn't start (server unreachable, certificate rejected) would be
 			// marked as run and would skip the whole day
-			if ($this->model_common_scheduler->check_job($job) && $this->execInBackground($job["CONTROLLER"])) {
+			if ($this->model_common_scheduler->check_job($job) && $this->startJob($job["CONTROLLER"])) {
 				$this->model_common_scheduler->set_job_last_run_date($job["ID"]);
 			}
 		}
