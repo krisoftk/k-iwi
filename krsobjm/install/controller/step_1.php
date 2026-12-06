@@ -6,13 +6,32 @@ class ControllerInstallStep1 extends Controller {
 		// Second lock after the one of krsobjp/install/index.php: this
 		// controller must never run on an installation (it would insert the
 		// base data again, admin/admin user included), whatever the way it is
-		// reached. Same criterion: globals.php defines DIR_PUBLIC.
-		$globals = DIR_PUBLIC . 'globals.php';
-
-		if (is_file($globals) && strpos(file_get_contents($globals), "define('DIR_PUBLIC'") !== false) {
+		// reached. Same criterion: the installation has an address.
+		if (kiwi_installation_urls() !== null) {
 			http_response_code(403);
 
 			$this->response->setOutput('K-iwi is already installed.');
+
+			return;
+		}
+
+		// The address of the installation is written once, from this request
+		// (the Host header): it must be a plain host name, or config/installed.ini
+		// would hold whatever the request sent.
+		if (!is_host_name((string) parse_url(HTTP_SERVER, PHP_URL_HOST) . (parse_url(HTTP_SERVER, PHP_URL_PORT) ? ':' . parse_url(HTTP_SERVER, PHP_URL_PORT) : '')) || !kiwi_valid_base_url(HTTP_SERVER)) {
+			http_response_code(400);
+
+			$this->response->setOutput('Open the installer with the host name of the installation (e.g. http://www.example.com/install/index.php).');
+
+			return;
+		}
+
+		// installed.ini goes in config/: it must be writable before anything
+		// is written to the database
+		if (!is_writable(DIR_CONFIG)) {
+			http_response_code(500);
+
+			$this->response->setOutput('The config/ folder must be writable by the web server to install K-iwi.');
 
 			return;
 		}
@@ -316,74 +335,19 @@ class ControllerInstallStep1 extends Controller {
 		$stmt->bindTable("krs_tables", "krs_tables");
 		$stmt->execute();
 		
-		/**** WRITING OF THE CONFIGURATION FILES ****/
-		/* ADMIN */
-		$output  = '<?php' . "\n";
-		$output .= '// HTTP' . "\n";
-		$output .= 'define(\'HTTP_SERVER\', \'' . HTTP_SERVER . '\');' . "\n";
-		$output .= 'define(\'HTTP_PUBLIC\', \'' . HTTP_SERVER . '\');' . "\n";
-		$output .= 'define(\'HTTP_THEMES\', \'' . HTTP_SERVER . 'themes/admin/\');' . "\n\n";
+		/**** ADDRESS OF THE INSTALLATION ****/
+		// config/installed.ini (not versioned): the URLs of the public folder,
+		// read by krsobjl/system/globals.php. Its presence also marks the
+		// installation as done. Paths aren't written anywhere: they come from
+		// where the files are.
+		$output  = "; Written by the installer: the address of this installation (the public\n";
+		$output .= "; folder krsobjp/). Change it here if the site moves to another address.\n";
+		$output .= "[installation]\n";
+		$output .= 'installation.url_http = "' . HTTP_SERVER . '"' . "\n";
+		$output .= 'installation.url_https = "' . HTTPS_SERVER . '"' . "\n";
+		$output .= 'installation.date = "' . date('Y-m-d') . '"' . "\n";
 
-		$output .= '// HTTPS' . "\n";
-		$output .= 'define(\'HTTPS_SERVER\', \'' . HTTPS_SERVER . '\');' . "\n";
-		$output .= 'define(\'HTTPS_PUBLIC\', \'' . HTTPS_SERVER . '\');' . "\n";
-		$output .= 'define(\'HTTPS_THEMES\', \'' . HTTPS_SERVER . 'themes/admin/\');' . "\n\n";
-		
-		$output .= '//INDEX' . "\n";
-		$output .= 'define(\'INDEX\', \'admin/index.php\');' . "\n\n";
-		
-		$output .= '// DIR' . "\n";
-		$output .= 'define(\'DIR_LIBRARY\', \'' . DIR_BASE . 'krsobjl/\');' . "\n";
-		$output .= 'define(\'DIR_MODULE\', \'' . DIR_BASE . 'krsobjm/\');' . "\n";
-		$output .= 'define(\'DIR_TEMPLATE\', \'' . DIR_BASE . 'krsobjm/admin/view/themes/\');' . "\n";
-		$output .= 'define(\'DIR_PUBLIC\', \'' . DIR_BASE . 'krsobjp/\');' . "\n";
-		$output .= 'define(\'DIR_JAVASCRIPT\', \'' . DIR_BASE . 'krsobjp/js/\');' . "\n";
-		$output .= 'define(\'DIR_CSS\', \'' . DIR_BASE . 'krsobjp/css/\');' . "\n";
-		$output .= 'define(\'DIR_THEMES\', \'' . DIR_BASE . 'krsobjp/themes/admin/\');' . "\n";
-		$output .= 'define(\'DIR_LOGS\', \'' . DIR_BASE . 'logs/\');' . "\n";
-		$output .= 'define(\'DIR_CONFIG\', \'' . DIR_BASE . 'config/\');' . "\n";
-		$output .= 'define(\'DIR_SESSIONS\', \'' . DIR_BASE . 'sessions/\');' . "\n";
-		$output .= '?>';
-		
-		$file = fopen(DIR_BASE . 'krsobjp/admin/globals.php', 'w');
-		
-		fwrite($file, $output);
-		
-		fclose($file);
-		
-		/* PUBLIC */
-		$output  = '<?php' . "\n";
-		$output .= '// HTTP' . "\n";
-		$output .= 'define(\'HTTP_SERVER\', \'' . HTTP_SERVER . '\');' . "\n";
-		$output .= 'define(\'HTTP_PUBLIC\', \'' . HTTP_SERVER . '\');' . "\n";
-		$output .= 'define(\'HTTP_THEMES\', \'' . HTTP_SERVER . 'themes/\');' . "\n\n";
-		
-		$output .= '// HTTPS' . "\n";
-		$output .= 'define(\'HTTPS_SERVER\', \'' . HTTPS_SERVER . '\');' . "\n";
-		$output .= 'define(\'HTTPS_PUBLIC\', \'' . HTTPS_SERVER . '\');' . "\n";
-		$output .= 'define(\'HTTPS_THEMES\', \'' . HTTPS_SERVER . 'themes/\');' . "\n\n";
-		
-		$output .= '//INDEX' . "\n";
-		$output .= 'define(\'INDEX\', \'index.php\');' . "\n\n";
-		
-		$output .= '// DIR' . "\n";
-		$output .= 'define(\'DIR_LIBRARY\', \'' . DIR_BASE . 'krsobjl/\');' . "\n";
-		$output .= 'define(\'DIR_MODULE\', \'' . DIR_BASE . 'krsobjm/\');' . "\n";
-		$output .= 'define(\'DIR_TEMPLATE\', \'' . DIR_BASE . 'krsobjm/standard/view/themes/\');' . "\n";
-		$output .= 'define(\'DIR_PUBLIC\', \'' . DIR_BASE . 'krsobjp/\');' . "\n";
-		$output .= 'define(\'DIR_JAVASCRIPT\', \'' . DIR_BASE . 'krsobjp/js/\');' . "\n";
-		$output .= 'define(\'DIR_CSS\', \'' . DIR_BASE . 'krsobjp/css/\');' . "\n";
-		$output .= 'define(\'DIR_THEMES\', \'' . DIR_BASE . 'krsobjp/themes/\');' . "\n";
-		$output .= 'define(\'DIR_LOGS\', \'' . DIR_BASE . 'logs/\');' . "\n";
-		$output .= 'define(\'DIR_CONFIG\', \'' . DIR_BASE . 'config/\');' . "\n";
-		$output .= 'define(\'DIR_SESSIONS\', \'' . DIR_BASE . 'sessions/\');' . "\n";
-		$output .= '?>';
-		
-		$file = fopen(DIR_BASE . 'krsobjp/globals.php', 'w');
-		
-		fwrite($file, $output);
-		
-		fclose($file);
+		file_put_contents(DIR_CONFIG . 'installed.ini', $output);
 	}
 }
 ?>

@@ -19,11 +19,12 @@ Naming: `krsobj` + `p`ublic / `l`ibrary / `m`odules / `d`ocs.
 
 ## Entry points
 
-All three are plain front controllers that build a `Registry` by hand (no DI container).
+All of them are plain front controllers that build a `Registry` by hand (no DI container).
 
 - `krsobjp/index.php`: the **site** ("standard" area). Default route `standard/home`.
   Pre-action `standard/home/login`. Main language file `standard/<lang>.php`.
-- `krsobjp/admin/index.php`: the **admin**. Default route `admin/common/home`.
+- `krsobjp/admin.php`: the **admin**. Default route `admin/common/home`. (`krsobjp/admin/index.php` is only
+  a 302 to `admin.php`, for old links.)
   Pre-action `admin/common/home/login`. Uses `framework.theme_admin`.
   Can be restricted to its own host (`setting.admin_host`).
 - `tools/cli.php`: the **command line**. `php tools/cli.php <route> --user=<name> [k=v ...]`. Same bootstrap as the
@@ -32,10 +33,15 @@ All three are plain front controllers that build a `Registry` by hand (no DI con
   Output buffered; exit 1 if the final HTTP status is >= 400.
 - `krsobjp/install/index.php`: the **installer** (`install/step_1`). Returns 403 once installed.
 
-Each entry point first requires its own `globals.php`, which the installer writes. It defines
-`HTTP(S)_SERVER`, `DIR_LIBRARY`, `DIR_MODULE`, `DIR_TEMPLATE`, `DIR_THEMES`, `DIR_LOGS`,
-`DIR_CONFIG`, etc. (see the `*.example` files). If `DIR_PUBLIC` is missing the request is
-redirected to the installer.
+Each entry point defines `KIWI_AREA` (`site`, `admin`, `cli`, `install`) and requires the static
+`krsobjl/system/globals.php`, which defines everything:
+- paths from its own location: `DIR_BASE`, `DIR_LIBRARY`, `DIR_MODULE`, `DIR_PUBLIC`, `DIR_LOGS`, `DIR_CONFIG`, ...;
+  per area `DIR_TEMPLATE`, `DIR_THEMES` (admin: `krsobjp/themes/admin/`), `INDEX` (`index.php` / `admin.php`);
+- URLs `HTTP(S)_SERVER`, `HTTP(S)_PUBLIC` (same: `krsobjp/` is the DocumentRoot), `HTTP(S)_THEMES` from
+  `config/installed.ini` (`installation.url_http/url_https`, written by the installer, gitignored).
+  Fallback until `tools/upgrade.php` writes it: the old `krsobjp/globals.php`, read as text.
+  **The Host header is never used for URLs** (only by the installer, once, validated).
+- `KIWI_INSTALLED`: false → the entry points redirect to `install/index.php`.
 
 ### Bootstrap order (site; admin is the same minus API key and direct programs)
 

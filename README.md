@@ -38,6 +38,12 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
 ## Release log
 
 - **2.0** (in development) — features from the K-iwi 2 line.
+  - One `krsobjl/system/globals.php` for every entry point, nothing written
+    by the installer but `config/installed.ini` with the address of the
+    installation; paths from where the files are. The URLs never come from
+    the request's Host header.
+  - The admin's entry point is `krsobjp/admin.php` (`admin/` sends there).
+    See [Upgrading](#from-1x-to-20).
   - `tools/cli.php`: runs a route of the user side from the command line, as
     a user and with that user's permissions (see
     [Command line](#command-line)).
@@ -132,7 +138,10 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
    http://yourserver/install/index.php
    ```
 
-   where `yourserver` is the address that serves the `krsobjp` folder. If you
+   where `yourserver` is the address that serves the `krsobjp` folder: open it
+   with the host name the site will have, because the installer saves this
+   address in `config/installed.ini` (the `config/` folder must be writable by
+   the web server). If you
    see `OK` as a result, the framework is installed. Any other message, or a
    blank page, means that something went wrong during the installation: check
    `config/config.ini` and, if the problem persists, the PHP error log.
@@ -140,7 +149,7 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
 5. **Log in to the admin**:
 
    ```
-   http://yourserver/admin
+   http://yourserver/admin.php
    ```
 
    Default user `admin`, default password `admin` — change it right away (see
@@ -151,6 +160,29 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
    ```
 
 ## Upgrading from an older version
+
+### From 1.x to 2.0
+
+- The admin's address is `admin.php` (e.g. `https://yourserver/admin.php`).
+  The old `admin/` address still works: it sends to `admin.php`. **If the
+  web server protects the admin by its folder** (a password or the allowed IPs
+  on `/admin/` in the Apache configuration), move that rule to `admin.php`.
+- The address of the installation is in `config/installed.ini` and no
+  longer in the `krsobjp/globals.php` and `krsobjp/admin/globals.php` written
+  by the old installer; the paths come from where the files are, so the
+  installation can be moved. `php tools/upgrade.php --database=<name> --apply`
+  writes `installed.ini` from the old `krsobjp/globals.php` (until then the
+  old file is still read, so the site keeps working). Afterwards the two old
+  files can be deleted. If the site moves to another address, change
+  `config/installed.ini`:
+
+  ```ini
+  [installation]
+  installation.url_http = "http://www.example.com/"
+  installation.url_https = "https://www.example.com/"
+  ```
+
+### From before 1.0
 
 A database of an installation made before 1.0 (0.6 and the versions with the
 same `krs_` tables) is upgraded in place, without the installer:
@@ -527,15 +559,15 @@ before deploying to production in general):
   site could use the session of an administrator who opens that page to
   act in the admin. On different hosts the browser keeps them apart. Point
   the new host to the same installation (same DocumentRoot `krsobjp`, with
-  its certificate), check that `https://admin.example.com/admin/` opens,
+  its certificate), check that `https://admin.example.com/admin.php` opens,
   then set it in Admin > System > Settings or in `config/config.ini`:
 
   ```ini
   setting.admin_host = "admin.example.com"
   ```
 
-  From then on the admin answers only on that host (under `/admin/` of the
-  site it's gone) and the site never answers there; site and admin have
+  From then on the admin answers only on that host (`/admin.php` of the
+  site is gone) and the site never answers there; site and admin have
   separate logins. If you lock yourself out (e.g. the new host doesn't
   work yet), remove that line from `config/config.ini`.
 - **Behind a reverse proxy or load balancer** (nginx, HAProxy, Cloudflare, a

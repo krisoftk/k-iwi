@@ -43,14 +43,13 @@ define('VERSION', '1.1');
 // this file, for whoever needs to start another run (the scheduler)
 define('KIWI_CLI', __FILE__);
 
-$globals = dirname(__DIR__) . '/krsobjp/globals.php';
+define('KIWI_AREA', 'cli');
+require_once(dirname(__DIR__) . '/krsobjl/system/globals.php');
 
-if (!is_file($globals)) {
-	fwrite(STDERR, "K-iwi is not installed yet (krsobjp/globals.php is missing).\n");
+if (!KIWI_INSTALLED) {
+	fwrite(STDERR, "K-iwi is not installed yet (config/installed.ini is missing).\n");
 	exit(1);
 }
-
-require_once($globals);
 
 function cli_usage($status) {
 	fwrite($status ? STDERR : STDOUT, "Usage:\n"

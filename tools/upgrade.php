@@ -19,6 +19,9 @@
  *                     lacks. They are given to no group: that's a choice to
  *                     make in Admin > User Groups.
  *
+ * It also writes config/installed.ini, the address of the installation
+ * that K-iwi 2.0 reads, from the krsobjp/globals.php of the old installer.
+ *
  * The IDs of users, groups, programs and menus stay the same, so the tables
  * of the modules that refer to them keep working, and so do the passwords:
  * the 1.0 login recognises the old salted sha1 hashes and turns them into
@@ -39,7 +42,8 @@ if (PHP_SAPI !== 'cli') {
 	exit;
 }
 
-require_once dirname(__DIR__) . '/krsobjp/globals.php';
+define('KIWI_AREA', 'cli');
+require_once dirname(__DIR__) . '/krsobjl/system/globals.php';
 require_once DIR_LIBRARY . 'common/application_management.php';
 require_once DIR_LIBRARY . 'common/bootstrap.php';
 
@@ -159,6 +163,28 @@ foreach (array('krs_users', 'krs_usergroups', 'krs_modules', 'krs_progs', 'krs_t
 		fwrite(STDERR, "Table $table not found: $schema is not a K-iwi database.\n");
 		exit(1);
 	}
+}
+
+// ---------------------------------------------------------------------------
+section('Address of the installation (config/installed.ini)');
+
+// Since 2.0 the URLs of the installation are in config/installed.ini and
+// the paths come from where the files are: the krsobjp/globals.php and
+// krsobjp/admin/globals.php written by the older installers are only read
+// until installed.ini exists. It's made from the old file, which is left
+// where it is (it's no longer used once installed.ini exists).
+if (is_file(DIR_CONFIG . 'installed.ini')) {
+	ok('config/installed.ini present');
+} elseif (!KIWI_INSTALLED) {
+	warn('neither config/installed.ini nor a usable krsobjp/globals.php: write config/installed.ini by hand (see README, "Upgrading from an older version")');
+} elseif (!is_writable(DIR_CONFIG)) {
+	fail('config/installed.ini missing and config/ is not writable: create it by hand with installation.url_http = "' . HTTP_SERVER . '"');
+} else {
+	if ($apply) {
+		file_put_contents(DIR_CONFIG . 'installed.ini', "; Written by tools/upgrade.php from krsobjp/globals.php: the address of this\n; installation (the public folder krsobjp/). Change it here if the site moves.\n[installation]\ninstallation.url_http = \"" . HTTP_SERVER . "\"\ninstallation.url_https = \"" . HTTPS_SERVER . "\"\ninstallation.date = \"" . date('Y-m-d') . "\"\n");
+	}
+
+	change('config/installed.ini created from krsobjp/globals.php (' . HTTP_SERVER . '); the old krsobjp/globals.php and krsobjp/admin/globals.php can then be deleted');
 }
 
 // ---------------------------------------------------------------------------

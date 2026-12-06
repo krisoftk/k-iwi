@@ -11,16 +11,20 @@
  */
 
 
+// Paths (krsobjl/system/globals.php); the URLs are defined below, from this
+// request: the installer is the only place that takes them from it
+define('KIWI_AREA', 'install');
+require_once(dirname(__DIR__, 2) . '/krsobjl/system/globals.php');
+
 // Already installed? The installer starts with a simple GET and asks for no
 // confirmation: on an existing installation it would insert the base data
-// again and rewrite the globals.php files. Same criterion as
-// krsobjp/index.php: it's installed when globals.php defines DIR_PUBLIC.
-$installed_globals = dirname(__DIR__) . '/globals.php';
-
-if (is_file($installed_globals) && strpos(file_get_contents($installed_globals), "define('DIR_PUBLIC'") !== false) {
+// again and rewrite config/installed.ini. Same criterion as the other entry
+// points: config/installed.ini (or the krsobjp/globals.php of the versions
+// before 2.0) holds the address of the installation.
+if (kiwi_installation_urls() !== null) {
 	http_response_code(403);
 	header('Content-Type: text/plain; charset=utf-8');
-	echo "K-iwi is already installed.\n\nTo reinstall from scratch, delete krsobjp/globals.php and krsobjp/admin/globals.php and empty the database.";
+	echo "K-iwi is already installed.\n\nTo reinstall from scratch, delete config/installed.ini (and krsobjp/globals.php, krsobjp/admin/globals.php if they exist) and empty the database.";
 	exit;
 }
 
@@ -34,19 +38,6 @@ error_reporting(E_ALL);
 define('PUBLIC_PATH', rtrim(str_replace('\\', '/', dirname(dirname($_SERVER['PHP_SELF']))), '/') . '/');
 define('HTTP_SERVER', 'http://' . $_SERVER['HTTP_HOST'] . PUBLIC_PATH);
 define('HTTPS_SERVER', 'https://' . $_SERVER['HTTP_HOST'] . PUBLIC_PATH);
-
-// DIR
-define('DIR_BASE', str_replace('\\', '/', realpath(dirname(__FILE__) . '/../..')) . '/');
-define('DIR_PUBLIC', str_replace('\\', '/', DIR_BASE . 'krsobjp/'));
-define('DIR_LIBRARY', str_replace('\\', '/', DIR_BASE . 'krsobjl/'));
-define('DIR_MODULE', str_replace('\\', '/', DIR_BASE . '/krsobjm/'));
-define('DIR_JAVASCRIPT', str_replace('\\', '/', DIR_LIBRARY . 'javascript/'));
-define('DIR_TEMPLATE', DIR_MODULE . 'install/view/themes/');
-define('DIR_LOGS', DIR_BASE . 'logs/');
-define('DIR_CONFIG', DIR_BASE . 'config/');
-
-//INDEX
-define('INDEX', 'install/index.php');
 
 // Application Management
 require_once(DIR_LIBRARY . 'common/application_management.php');

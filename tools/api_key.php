@@ -20,7 +20,8 @@ if (PHP_SAPI !== 'cli') {
 	exit;
 }
 
-require_once dirname(__DIR__) . '/krsobjp/globals.php';
+define('KIWI_AREA', 'cli');
+require_once dirname(__DIR__) . '/krsobjl/system/globals.php';
 require_once DIR_LIBRARY . 'common/application_management.php';
 require_once DIR_LIBRARY . 'common/bootstrap.php';
 

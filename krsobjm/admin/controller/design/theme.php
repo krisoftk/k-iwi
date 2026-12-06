@@ -158,7 +158,7 @@ class ControllerAdminDesignTheme extends Controller {
 		$model = $this->model_admin_setting_setting;
 
 		// the values of the file: in the admin framework.theme is replaced
-		// with framework.theme_admin at startup (krsobjp/admin/index.php)
+		// with framework.theme_admin at startup (krsobjp/admin.php)
 		$current = $model->parse($model->read());
 		$current = is_array($current) ? $current : array();
 

@@ -12,9 +12,12 @@ backup/*
 !backup/.gitkeep
 !backup/.htaccess
 
-# Written by the installer (krsobjm/install/controller/step_1.php) with the
-# real path of each installation: they mustn't be versioned with a fixed
-# value. See the matching *.example files for the format.
+# Written by the installer (krsobjm/install/controller/step_1.php): the
+# address of each installation, it mustn't be versioned
+config/installed.ini
+
+# Written by the installers before 2.0 (replaced by config/installed.ini,
+# see tools/upgrade.php): never to be versioned
 krsobjp/globals.php
 krsobjp/admin/globals.php
 
