@@ -37,7 +37,7 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
 
 ## Release log
 
-- **1.1** (not released yet) — libraries in plain PHP, upgrades from older
+- **1.1.0** (2026-12-06) — libraries in plain PHP, upgrades from older
   versions.
   - New libraries, needing only zlib and iconv (see
     [ZIP, spreadsheets and PDF](#zip-spreadsheets-and-pdf)): `KZip` reads

@@ -12,7 +12,7 @@
 
 
 // Version
-define('VERSION', '1.0');
+define('VERSION', '1.1');
 
 // Configuration: globals.php is written by the installer, so a new
 // installation doesn't have it yet (require_once would stop with a fatal
