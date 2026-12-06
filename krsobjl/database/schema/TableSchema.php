@@ -14,11 +14,13 @@ final class TableSchema {
 	private $fields = array();
 	private $fieldsByLowerName = array();
 	private $exists;
+	private $readOnly;
 
 	/**
 	 * $data: id, name, database_id, module_id, module (name, '' if none),
 	 * exists (false when the table is registered but the database doesn't
-	 * have it: the fields then come from krs_fields only).
+	 * have it: the fields then come from krs_fields only), read_only (the
+	 * table or its connection is marked IS_READ_ONLY).
 	 */
 	public function __construct(SchemaRepository $repository, array $data, array $fields) {
 		$this->repository = $repository;
@@ -28,6 +30,7 @@ final class TableSchema {
 		$this->moduleId   = (int) $data['module_id'];
 		$this->module     = (string) $data['module'];
 		$this->exists     = !empty($data['exists']);
+		$this->readOnly   = !empty($data['read_only']);
 
 		foreach ($fields as $field) {
 			$this->fields[$field->getName()] = $field;
@@ -59,6 +62,12 @@ final class TableSchema {
 	// false: registered, but the database doesn't have the table
 	public function exists() {
 		return $this->exists;
+	}
+
+	// marked read-only in krs_tables or in krs_databases (its connection): the
+	// framework's data layer doesn't write to it
+	public function isReadOnly() {
+		return $this->readOnly;
 	}
 
 	// the KPDO connection the table lives on (krs_databases), shared by all
@@ -114,6 +123,63 @@ final class TableSchema {
 		}
 
 		return null;
+	}
+
+	/**
+	 * The columns that refer to another table (metadata REF_TABLE):
+	 * name => array('table' => ..., 'field' => ... ('' = its primary key)).
+	 */
+	public function getReferences() {
+		$references = array();
+
+		foreach ($this->fields as $name => $field) {
+			if ($field->getReference()) {
+				$references[$name] = $field->getReference();
+			}
+		}
+
+		return $references;
+	}
+
+	/**
+	 * Checks a row before writing it: column name => value. On insert
+	 * ($insert true) the columns that must have a value and are missing are
+	 * errors too; on update only the columns given are checked. A column the
+	 * table doesn't have is an error ('unknown').
+	 *
+	 * Returns column name => array('rule' => ..., 'param' => ...) for each
+	 * column in error (see FieldSchema::validate()), empty if the row is valid.
+	 */
+	public function validate(array $row, $insert = true) {
+		$errors = array();
+		$given = array();
+
+		foreach ($row as $name => $value) {
+			$field = $this->getField($name);
+
+			if (!$field) {
+				$errors[$name] = array('rule' => 'unknown', 'param' => null);
+				continue;
+			}
+
+			$given[$field->getName()] = true;
+
+			$error = $field->validate($value);
+
+			if ($error) {
+				$errors[$field->getName()] = $error;
+			}
+		}
+
+		if ($insert) {
+			foreach ($this->fields as $name => $field) {
+				if (!isset($given[$name]) && ($field->isRequired() || $field->hasRule('required'))) {
+					$errors[$name] = array('rule' => 'required', 'param' => null);
+				}
+			}
+		}
+
+		return $errors;
 	}
 }
 ?>

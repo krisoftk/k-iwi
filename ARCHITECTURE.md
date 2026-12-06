@@ -148,6 +148,13 @@ The standard layout, which the generator also produces:
   krs_fields metadata attached by column name; if the DB can't describe it (ODBC, missing table) fields come from
   krs_fields (`ATTRIBUTE` bitmask). Tables, described tables and connections cached per request; the connection
   equal to config.ini's reuses `$db`. Only plain identifiers are described. Phase 1 of the K-iwi 2 schema/ORM work.
+- **Schema metadata (2.0, phase 2)**: nullable columns `krs_fields.REF_TABLE/REF_FIELD/VALIDATION`,
+  `krs_tables.IS_READ_ONLY`, `krs_databases.IS_READ_ONLY` (installer + `tools/upgrade.php`; code reads them via
+  `SELECT *`, so non-upgraded installs work without them). `FieldSchema::getReference()/getRules()/validate($v)`
+  (first error `array(rule, param)` or null), `TableSchema::validate($row, $insert)`/`getReferences()`/`isReadOnly()`,
+  `SchemaRepository::setFieldMetadata()` (checks everything, creates a TYPE_ID 0 krs_fields row for imported tables;
+  writes via `UtilityDB::setFieldMetadata`) and `referencesTo()`. Framework FKs: `UtilityDB::frameworkReferences()`,
+  applied by `applyFrameworkReferences()` only where REF_TABLE is empty. String length via `iconv_strlen` (no mbstring).
 
 ### Core tables (`krs_*`, created by `krsobjm/install/controller/step_1.php`)
 

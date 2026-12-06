@@ -20,7 +20,9 @@
  *                     make in Admin > User Groups.
  *
  * It also writes config/installed.ini, the address of the installation
- * that K-iwi 2.0 reads, from the krsobjp/globals.php of the old installer.
+ * that K-iwi 2.0 reads, from the krsobjp/globals.php of the old installer,
+ * and adds the metadata columns of 2.0 (krs_fields.REF_TABLE, REF_FIELD,
+ * VALIDATION; IS_READ_ONLY of krs_tables and krs_databases).
  *
  * The IDs of users, groups, programs and menus stay the same, so the tables
  * of the modules that refer to them keep working, and so do the passwords:
@@ -368,6 +370,62 @@ if (table_exists($db, 'krs_users_ip_rules')) {
 		warn("krs_users_ip_rules: $enabled enabled rule(s) out of $n: the 1.0 doesn't apply them (the table is left as it is)");
 	} else {
 		ok("krs_users_ip_rules: $n rule(s), none enabled; not used by the 1.0, left as it is");
+	}
+}
+
+// ---------------------------------------------------------------------------
+section('Schema metadata (2.0)');
+
+// Metadata the database doesn't know, read by SchemaRepository: all
+// nullable, NULL = none, so the rows already there need nothing.
+$metadataColumns = array(
+	array('krs_databases', 'IS_READ_ONLY', 'smallint(6) DEFAULT NULL', 'the framework doesn\'t write to the connection'),
+	array('krs_tables', 'IS_READ_ONLY', 'smallint(6) DEFAULT NULL', 'the framework doesn\'t write to the table'),
+	array('krs_fields', 'REF_TABLE', 'varchar(45) DEFAULT NULL', 'table the column refers to'),
+	array('krs_fields', 'REF_FIELD', 'varchar(45) DEFAULT NULL', 'column of REF_TABLE, empty = its primary key'),
+	array('krs_fields', 'VALIDATION', 'varchar(2048) DEFAULT NULL', 'validation rules'),
+);
+
+$metadataReady = true;
+
+foreach ($metadataColumns as $column) {
+	list($table, $name, $definition, $purpose) = $column;
+
+	if (column_exists($db, $table, $name)) {
+		ok("$table.$name");
+		continue;
+	}
+
+	if ($apply) {
+		$db->exec("ALTER TABLE $table ADD COLUMN $name $definition");
+	} else {
+		$metadataReady = false;
+	}
+
+	change("$table: new column $name ($purpose)");
+}
+
+if ($apply) {
+	$written = UtilityDB::applyFrameworkReferences($db);
+
+	if ($written) {
+		change("krs_fields: $written reference(s) between the framework's tables");
+	} else {
+		ok("references between the framework's tables");
+	}
+} elseif (!$metadataReady) {
+	change("krs_fields: references between the framework's tables");
+} else {
+	$missing = 0;
+
+	foreach (UtilityDB::frameworkReferences() as $reference) {
+		$missing += (int) value($db, "SELECT COUNT(*) FROM krs_fields AS fl INNER JOIN krs_tables AS tb ON tb.ID = fl.TABLE_ID WHERE tb.NAME = :table AND fl.NAME = :column AND (fl.REF_TABLE IS NULL OR fl.REF_TABLE = '')", array(':table' => $reference[0], ':column' => $reference[1]));
+	}
+
+	if ($missing) {
+		change("krs_fields: $missing reference(s) between the framework's tables");
+	} else {
+		ok("references between the framework's tables");
 	}
 }
 

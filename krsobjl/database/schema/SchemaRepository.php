@@ -15,6 +15,14 @@
  * table (an ODBC driver, a table not created yet) the columns come from
  * krs_fields alone.
  *
+ * Metadata the database doesn't know (since 2.0, all optional, see
+ * setFieldMetadata()): the column another table's column refers to
+ * (krs_fields.REF_TABLE/REF_FIELD), validation rules (krs_fields.VALIDATION,
+ * see FieldSchema::validate()), read-only tables and connections
+ * (krs_tables/krs_databases.IS_READ_ONLY). An installation whose tables
+ * don't have these columns yet (tools/upgrade.php adds them) works the same,
+ * without them.
+ *
  * Available as $this->schema in controllers and models. Nothing is read until
  * it's used; the list of tables, every described table and every connection
  * are then kept for the rest of the request (reload() starts over).
@@ -22,6 +30,7 @@
 final class SchemaRepository {
 	private $registry;
 	private $rows = null;
+	private $databases = null;
 	private $tables = array();
 	private $connections = array();
 
@@ -85,12 +94,8 @@ final class SchemaRepository {
 			return $this->connections[$databaseId];
 		}
 
-		$stmt = $this->db()->prepare("SELECT * FROM t:krs_databases WHERE ID = :id");
-		$stmt->bindTable("krs_databases", "krs_databases");
-		$stmt->bindParam(":id", $databaseId, KPDO::TYPE_INTEGER);
-		$stmt->execute();
-
-		$row = $stmt->fetch(KPDO::FETCH_ASSOC);
+		$databases = $this->databases();
+		$row = isset($databases[$databaseId]) ? $databases[$databaseId] : null;
 
 		if (!$row) {
 			return $this->connections[$databaseId] = null;
@@ -110,7 +115,109 @@ final class SchemaRepository {
 	// forget everything read so far (e.g. after registering or altering a table)
 	public function reload() {
 		$this->rows = null;
+		$this->databases = null;
 		$this->tables = array();
+	}
+
+	/**
+	 * The columns whose metadata refer to $table (REF_TABLE): array of
+	 * array('table' => ..., 'field' => ..., 'ref_field' => ... ('' = its
+	 * primary key)). Read from krs_fields only, without describing any table.
+	 */
+	public function referencesTo($table) {
+		try {
+			$stmt = $this->db()->prepare("SELECT tb.NAME AS TABLE_NAME, fl.NAME AS FIELD_NAME, fl.REF_FIELD FROM t:krs_fields AS fl INNER JOIN t:krs_tables AS tb ON tb.ID = fl.TABLE_ID WHERE fl.REF_TABLE = :table ORDER BY tb.NAME, fl.ID");
+			$stmt->bindTable("krs_fields", "krs_fields");
+			$stmt->bindTable("krs_tables", "krs_tables");
+			$stmt->bindParam(":table", $table, KPDO::TYPE_VARCHAR);
+			$stmt->execute();
+		} catch (KPDOException $e) {
+			// krs_fields without REF_TABLE: an installation not upgraded to 2.0
+			return array();
+		}
+
+		$references = array();
+
+		while (($row = $stmt->fetch(KPDO::FETCH_ASSOC))) {
+			$references[] = array('table' => $row['TABLE_NAME'], 'field' => $row['FIELD_NAME'], 'ref_field' => (string) $row['REF_FIELD']);
+		}
+
+		return $references;
+	}
+
+	/**
+	 * Writes the metadata of a column of a registered table into krs_fields
+	 * (adding its row if the table has none, as for the tables registered with
+	 * Import Tables). $values, any of:
+	 *
+	 *   'ref_table'  => 'krs_users'          registered table the column refers to, '' = none
+	 *   'ref_field'  => 'ID'                 column of ref_table, '' = its primary key
+	 *   'validation' => 'required|email'     rules, see FieldSchema::validate(), '' = none
+	 *
+	 * Checked before writing: the table and the column exist, the referred
+	 * table and column exist, the rules are known. Throws
+	 * InvalidArgumentException otherwise.
+	 */
+	public function setFieldMetadata($table, $column, array $values, $module = null) {
+		$schema = $this->table($table, $module);
+
+		if (!$schema) {
+			throw new InvalidArgumentException("Table not registered: $table");
+		}
+
+		$field = $schema->getField($column);
+
+		if (!$field) {
+			throw new InvalidArgumentException("No column $column in $table");
+		}
+
+		$unknown = array_diff(array_keys($values), array('ref_table', 'ref_field', 'validation'));
+
+		if ($unknown) {
+			throw new InvalidArgumentException('Unknown metadata: ' . implode(', ', $unknown));
+		}
+
+		$meta = $field->getMetadata();
+		$refTable = array_key_exists('ref_table', $values) ? trim((string) $values['ref_table']) : ($meta ? (string) $this->value($meta, 'REF_TABLE') : '');
+		$refField = array_key_exists('ref_field', $values) ? trim((string) $values['ref_field']) : ($meta ? (string) $this->value($meta, 'REF_FIELD') : '');
+
+		if ($refTable === '') {
+			$refField = '';
+		} else {
+			$target = $this->table($refTable);
+
+			if (!$target) {
+				throw new InvalidArgumentException("Table not registered: $refTable");
+			}
+
+			$refTable = $target->getName();
+
+			if ($refField !== '') {
+				if (!$target->getField($refField)) {
+					throw new InvalidArgumentException("No column $refField in $refTable");
+				}
+
+				$refField = $target->getField($refField)->getName();
+			} elseif (!$target->getSinglePrimaryKey()) {
+				throw new InvalidArgumentException("$refTable has no single-column primary key: give ref_field");
+			}
+		}
+
+		$update = array('REF_TABLE' => $refTable, 'REF_FIELD' => $refField);
+
+		if (array_key_exists('validation', $values)) {
+			$rules = FieldSchema::parseRules((string) $values['validation']);
+
+			if ($rules === false) {
+				throw new InvalidArgumentException('Unknown or malformed validation rules: ' . $values['validation']);
+			}
+
+			$update['VALIDATION'] = FieldSchema::formatRules($rules);
+		}
+
+		UtilityDB::setFieldMetadata($this->db(), $schema->getId(), $field->getName(), $update);
+
+		$this->reload();
 	}
 
 	// ------------------------------------------------------------------ internals
@@ -121,7 +228,8 @@ final class SchemaRepository {
 
 	private function rows() {
 		if ($this->rows === null) {
-			$stmt = $this->db()->prepare("SELECT tb.ID, tb.NAME, tb.DATABASE_ID, tb.MODULE_ID, md.NAME AS MODULE FROM t:krs_tables AS tb LEFT JOIN t:krs_modules AS md ON md.ID = tb.MODULE_ID ORDER BY tb.ID");
+			// tb.*: IS_READ_ONLY only exists once upgraded to 2.0
+			$stmt = $this->db()->prepare("SELECT tb.*, md.NAME AS MODULE FROM t:krs_tables AS tb LEFT JOIN t:krs_modules AS md ON md.ID = tb.MODULE_ID ORDER BY tb.ID");
 			$stmt->bindTable("krs_tables", "krs_tables");
 			$stmt->bindTable("krs_modules", "krs_modules");
 			$stmt->execute();
@@ -130,6 +238,28 @@ final class SchemaRepository {
 		}
 
 		return $this->rows;
+	}
+
+	// krs_databases, by ID
+	private function databases() {
+		if ($this->databases === null) {
+			$stmt = $this->db()->prepare("SELECT * FROM t:krs_databases");
+			$stmt->bindTable("krs_databases", "krs_databases");
+			$stmt->execute();
+
+			$this->databases = array();
+
+			while (($row = $stmt->fetch(KPDO::FETCH_ASSOC))) {
+				$this->databases[(int) $row['ID']] = $row;
+			}
+		}
+
+		return $this->databases;
+	}
+
+	// a column of a metadata row, '' when the installation doesn't have it
+	private function value($row, $column) {
+		return isset($row[$column]) ? $row[$column] : '';
 	}
 
 	private function findRow($name, $module) {
@@ -176,6 +306,9 @@ final class SchemaRepository {
 			}
 		}
 
+		$databases = $this->databases();
+		$database = isset($databases[(int) $row['DATABASE_ID']]) ? $databases[(int) $row['DATABASE_ID']] : array();
+
 		return new TableSchema($this, array(
 			'id'          => $row['ID'],
 			'name'        => $row['NAME'],
@@ -183,6 +316,7 @@ final class SchemaRepository {
 			'module_id'   => $row['MODULE_ID'],
 			'module'      => (string) $row['MODULE'],
 			'exists'      => $columns !== null,
+			'read_only'   => (int) $this->value($row, 'IS_READ_ONLY') === 1 || (int) $this->value($database, 'IS_READ_ONLY') === 1,
 		), $fields);
 	}
 

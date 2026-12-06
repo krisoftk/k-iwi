@@ -48,6 +48,11 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
     primary key, null, default, auto-increment) as objects, read from the
     database each table lives on, with the metadata of `krs_fields` attached
     (see [Tables and columns](#tables-and-columns-schema)).
+  - Metadata the database doesn't know, optional: the table a column refers
+    to, validation rules (`required|email|maxlength:100`...) checked by
+    `validate()`, read-only tables and connections. New nullable columns of
+    `krs_fields`, `krs_tables` and `krs_databases`, added by
+    `tools/upgrade.php` (see [Upgrading](#from-1x-to-20)).
   - `tools/cli.php`: runs a route of the user side from the command line, as
     a user and with that user's permissions (see
     [Command line](#command-line)).
@@ -185,6 +190,10 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
   installation.url_http = "http://www.example.com/"
   installation.url_https = "https://www.example.com/"
   ```
+- The same command adds the metadata columns of 2.0 (`krs_fields.REF_TABLE`,
+  `REF_FIELD`, `VALIDATION`, `IS_READ_ONLY` of `krs_tables` and
+  `krs_databases`, all nullable) and the references between the framework's
+  tables. Until then the framework works without them.
 
 ### From before 1.0
 
@@ -405,6 +414,27 @@ $table->getConnection();   // the KPDO the table lives on (krs_databases)
 ```
 
 Each table is read once per request, the first time it's asked for.
+
+What the database doesn't know can be added to a column with
+`setFieldMetadata()`, also for the tables added with Import Tables: the
+table it refers to and validation rules.
+
+```php
+$this->schema->setFieldMetadata('orders', 'USER_ID', array('ref_table' => 'krs_users'));
+$this->schema->setFieldMetadata('orders', 'EMAIL', array('validation' => 'required|email|maxlength:100'));
+
+$errors = $this->schema->table('orders')->validate($row, true);   // $row: column => value; true: insert
+// array('EMAIL' => array('rule' => 'email', 'param' => null), ...), empty if valid
+```
+
+`validate()` checks the type, length and range of each column and its
+rules: `required`, `email`, `url`, `integer`, `numeric`, `date`,
+`datetime`, `time`, `min:N`, `max:N`, `minlength:N`, `maxlength:N`,
+`in:a,b,c`. An empty value passes every rule but `required`. A column the
+table doesn't have is an error too (`unknown`). `getReferences()` lists the
+columns that refer to another table, `$this->schema->referencesTo('krs_users')`
+the columns that refer to a table; `isReadOnly()` tells whether the table
+or its connection is marked `IS_READ_ONLY`.
 
 ## ZIP, spreadsheets and PDF
 

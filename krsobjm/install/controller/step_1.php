@@ -53,7 +53,9 @@ class ControllerInstallStep1 extends Controller {
 		array("PORT", array(KPDO::TYPE_VARCHAR, 5), KPDO::NOT_NULL|KPDO::UNIQUE),
 		array("USERNAME", array(KPDO::TYPE_VARCHAR, 45), KPDO::NOT_NULL),
 		array("PASSWORD", array(KPDO::TYPE_VARCHAR, 45), KPDO::NOT_NULL),
-		array("MODULE_ID", array(KPDO::TYPE_INTEGER), KPDO::NOT_NULL|KPDO::UNIQUE)
+		array("MODULE_ID", array(KPDO::TYPE_INTEGER), KPDO::NOT_NULL|KPDO::UNIQUE),
+		// 1: the framework's data layer doesn't write to this connection
+		array("IS_READ_ONLY", array(KPDO::TYPE_SMALLINT))
 		);
 		
 		$tables['krs_tables'] = array(
@@ -61,6 +63,8 @@ class ControllerInstallStep1 extends Controller {
 		array("NAME", array(KPDO::TYPE_VARCHAR, 45), KPDO::NOT_NULL|KPDO::UNIQUE),
 		array("DATABASE_ID", array(KPDO::TYPE_INTEGER), KPDO::NOT_NULL),
 		array("MODULE_ID", array(KPDO::TYPE_INTEGER), KPDO::NOT_NULL|KPDO::UNIQUE),
+		// 1: the framework's data layer doesn't write to this table
+		array("IS_READ_ONLY", array(KPDO::TYPE_SMALLINT))
 		);
 		
 		$tables['krs_types'] = array(
@@ -74,7 +78,12 @@ class ControllerInstallStep1 extends Controller {
 		array("NAME", array(KPDO::TYPE_VARCHAR, 45), KPDO::NOT_NULL|KPDO::UNIQUE),
 		array("ATTRIBUTE", array(KPDO::TYPE_VARCHAR, 255)),
 		array("TYPE_ID", array(KPDO::TYPE_INTEGER), KPDO::NOT_NULL),
-		array("TABLE_ID", array(KPDO::TYPE_INTEGER), KPDO::NOT_NULL|KPDO::UNIQUE)
+		array("TABLE_ID", array(KPDO::TYPE_INTEGER), KPDO::NOT_NULL|KPDO::UNIQUE),
+		// metadata the database doesn't know (see SchemaRepository): the table
+		// and column this one refers to, validation rules
+		array("REF_TABLE", array(KPDO::TYPE_VARCHAR, 45)),
+		array("REF_FIELD", array(KPDO::TYPE_VARCHAR, 45)),
+		array("VALIDATION", array(KPDO::TYPE_VARCHAR, 2048))
 		);
 		
 		$tables['krs_modules'] = array(
@@ -239,6 +248,9 @@ class ControllerInstallStep1 extends Controller {
 		$stmt->bindTable("krs_fields", "krs_fields");
 		$stmt->execute();
 		//echo "End of krs_fields table data<br>";
+
+		// which columns of the framework's tables refer to which table
+		UtilityDB::applyFrameworkReferences($this->db);
 		
 		$stmt_tables = $this->db->prepare('SELECT t.ID AS "TABLE_ID", t.NAME AS "TABLE", db.TYPE AS "DRIVER", db.NAME AS "DB", db.IP, db.PORT, db.USERNAME, db.PASSWORD FROM t:krs_tables as t, t:krs_databases as db WHERE t.DATABASE_ID = db.id');
 		$stmt_tables->bindTable("krs_tables", "krs_tables");

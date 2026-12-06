@@ -93,6 +93,114 @@ class UtilityDB
 		}
 	}
 	
+	/**
+	 * Writes metadata columns of krs_fields (REF_TABLE, REF_FIELD,
+	 * VALIDATION: column => value, '' = none) for the column $column of the
+	 * table with ID $tableId, adding the krs_fields row if the table has none
+	 * for it (type 0 and no attributes: the structure comes from the
+	 * database). No checks here: SchemaRepository::setFieldMetadata() makes
+	 * them, use that.
+	 */
+	static function setFieldMetadata($db, $tableId, $column, array $values) {
+		$stmt = $db->prepare("SELECT ID FROM t:krs_fields WHERE TABLE_ID = :table_id AND NAME = :name");
+		$stmt->bindTable("krs_fields", "krs_fields");
+		$stmt->bindParam(":table_id", $tableId, KPDO::TYPE_INTEGER);
+		$stmt->bindParam(":name", $column, KPDO::TYPE_VARCHAR);
+		$stmt->execute();
+
+		$row = $stmt->fetch(KPDO::FETCH_ASSOC);
+
+		if ($row) {
+			$fieldId = $row['ID'];
+		} else {
+			$zero = 0;
+
+			$stmt = $db->prepare("INSERT INTO t:krs_fields (NAME, ATTRIBUTE, TYPE_ID, TABLE_ID) VALUES (:name, :attribute, :type_id, :table_id)");
+			$stmt->bindTable("krs_fields", "krs_fields");
+			$stmt->bindParam(":name", $column, KPDO::TYPE_VARCHAR);
+			$stmt->bindParam(":attribute", $zero, KPDO::TYPE_VARCHAR);
+			$stmt->bindParam(":type_id", $zero, KPDO::TYPE_INTEGER);
+			$stmt->bindParam(":table_id", $tableId, KPDO::TYPE_INTEGER);
+			$stmt->execute();
+
+			$fieldId = $db->lastInsertId();
+		}
+
+		foreach (array('REF_TABLE', 'REF_FIELD', 'VALIDATION') as $name) {
+			if (!array_key_exists($name, $values)) {
+				continue;
+			}
+
+			// the column name comes from the list above, never from the caller
+			$value = (string) $values[$name];
+
+			$stmt = $db->prepare("UPDATE t:krs_fields SET " . $name . " = :value WHERE ID = :id");
+			$stmt->bindTable("krs_fields", "krs_fields");
+			$stmt->bindParam(":value", $value, KPDO::TYPE_VARCHAR);
+			$stmt->bindParam(":id", $fieldId, KPDO::TYPE_INTEGER);
+			$stmt->execute();
+		}
+	}
+
+	// The columns of the framework's tables that refer to another table:
+	// array(table, column, referred table, referred column ('' = its primary key))
+	static function frameworkReferences() {
+		return array(
+			array('krs_users_modules_map', 'MODULE_ID', 'krs_modules', ''),
+			array('krs_users_modules_map', 'USER_ID', 'krs_users', ''),
+			array('krs_usergroups_modules_map', 'MODULE_ID', 'krs_modules', ''),
+			array('krs_usergroups_modules_map', 'USERGROUP_ID', 'krs_usergroups', ''),
+			array('krs_progs_modules_map', 'MODULE_ID', 'krs_modules', ''),
+			array('krs_progs_modules_map', 'PROG_ID', 'krs_progs', ''),
+			array('krs_menutype_modules_map', 'MODULE_ID', 'krs_modules', ''),
+			array('krs_menutype_modules_map', 'MENUTYPE_ID', 'krs_menu_type', ''),
+			array('krs_progs_usergroups_map', 'PROG_ID', 'krs_progs', ''),
+			array('krs_progs_usergroups_map', 'GROUP_ID', 'krs_usergroups', ''),
+			array('krs_user_usergroup_map', 'USER_ID', 'krs_users', ''),
+			array('krs_user_usergroup_map', 'GROUP_ID', 'krs_usergroups', ''),
+			array('krs_menuitems', 'MENUTYPE_ID', 'krs_menu_type', ''),
+			array('krs_progs_menuitems_map', 'PROG_ID', 'krs_progs', ''),
+			array('krs_progs_menuitems_map', 'MENUITEMS_ID', 'krs_menuitems', ''),
+			array('krs_users_auth', 'USER_ID', 'krs_users', ''),
+			array('krs_api_keys', 'USER_ID', 'krs_users', ''),
+		);
+	}
+
+	// Writes frameworkReferences() into krs_fields where the column has no
+	// reference yet (a reference changed by hand stays). Returns how many it
+	// wrote.
+	static function applyFrameworkReferences($db) {
+		$written = 0;
+
+		foreach (UtilityDB::frameworkReferences() as $reference) {
+			list($table, $column, $refTable, $refField) = $reference;
+
+			$stmt = $db->prepare("SELECT fl.ID, fl.REF_TABLE FROM t:krs_fields AS fl INNER JOIN t:krs_tables AS tb ON tb.ID = fl.TABLE_ID WHERE tb.NAME = :table AND fl.NAME = :column");
+			$stmt->bindTable("krs_fields", "krs_fields");
+			$stmt->bindTable("krs_tables", "krs_tables");
+			$stmt->bindParam(":table", $table, KPDO::TYPE_VARCHAR);
+			$stmt->bindParam(":column", $column, KPDO::TYPE_VARCHAR);
+			$stmt->execute();
+
+			while (($row = $stmt->fetch(KPDO::FETCH_ASSOC))) {
+				if ((string) $row['REF_TABLE'] !== '') {
+					continue;
+				}
+
+				$update = $db->prepare("UPDATE t:krs_fields SET REF_TABLE = :ref_table, REF_FIELD = :ref_field WHERE ID = :id");
+				$update->bindTable("krs_fields", "krs_fields");
+				$update->bindParam(":ref_table", $refTable, KPDO::TYPE_VARCHAR);
+				$update->bindParam(":ref_field", $refField, KPDO::TYPE_VARCHAR);
+				$update->bindParam(":id", $row['ID'], KPDO::TYPE_INTEGER);
+				$update->execute();
+
+				$written++;
+			}
+		}
+
+		return $written;
+	}
+
 	// Creates a framework table if it's missing, registering it in krs_tables
 	// and krs_fields like the installer does: needed by installations made
 	// before the table existed. $fields: array(NAME, KPDO type, type parameter
