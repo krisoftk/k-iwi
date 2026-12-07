@@ -33,4 +33,15 @@ $_['error_firstname'] = 'The first name must be between 1 and 32 characters!';
 $_['error_lastname'] = 'The last name must be between 1 and 32 characters!';
 $_['error_captcha'] = 'The verification code is incorrect!';
 $_['error_usergroups'] = 'Warning: At least one group must be selected!';
+$_['tab_ip'] = 'IP access';
+$_['entry_ip_mode'] = 'Log in from:';
+$_['text_ip_all'] = 'Any address';
+$_['text_ip_restricted'] = 'Only the addresses below';
+$_['entry_ip_rules'] = 'Addresses and networks:';
+$_['help_ip_rules'] = 'One per line: an IP address (203.0.113.10) or a network (203.0.113.0/24, 2001:db8::/32). Also checked for the user\'s API keys.';
+$_['text_ip_current'] = 'Your current address: %s';
+$_['text_ip_unavailable'] = 'This installation doesn\'t have the IP access rules yet: run php tools/upgrade.php --database=&lt;name&gt; --apply.';
+$_['error_ip_rules'] = 'Enter at least one IP address or network, or choose any address!';
+$_['error_ip_rule'] = 'Not an IP address or network: %s';
+$_['error_ip_self'] = 'Your current address (%s) isn\'t in the list: you would lose your session. Add it, or change the access from another account.';
 ?>

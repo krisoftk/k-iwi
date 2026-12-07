@@ -21,8 +21,10 @@ class User {
 
 			// The user is read again at every request: one deleted or disabled
 			// by an admin (ACTIVATION) since the login loses the session right
-			// away, as the login itself would refuse them now.
-			if ($details && !empty($details['ID']) && !empty($details['ACTIVATION'])) {
+			// away, as the login itself would refuse them now. Same for the IP
+			// access: a session can't be carried to an address the user may not
+			// work from (or kept after the admin restricted them).
+			if ($details && !empty($details['ID']) && !empty($details['ACTIVATION']) && $this->auth->auth_ip_allowed($details['ID'], 'session')) {
 				$this->details = $details;
 			} else {
 				unset($this->session->data['user_id']);
@@ -40,6 +42,12 @@ class User {
 		}
 
 		if ($module !== null && !$this->auth->auth_check_module_access($user, $module)) {
+			return false;
+		}
+
+		// IP access (Admin > Users): refused like wrong credentials, so the
+		// page doesn't tell that the password was right; the log says why
+		if (!$this->auth->auth_ip_allowed($user['ID'], 'login')) {
 			return false;
 		}
 
@@ -62,6 +70,11 @@ class User {
 		$this->apiAuthenticated = false;
 
 		$user = $this->auth->auth_check_api_key($this->apiKey);
+
+		// a key works only from the addresses its user may work from
+		if ($user && !$this->auth->auth_ip_allowed($user['ID'], 'API key')) {
+			$user = false;
+		}
 
 		if (!$user) {
 			$this->details = null;

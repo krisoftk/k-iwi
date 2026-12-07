@@ -112,6 +112,19 @@ final class SchemaRepository {
 		return $this->connections[$databaseId] = $same ? $this->db() : new KPDO($row['TYPE'], $row['IP'], $row['PORT'], $row['USERNAME'], $row['PASSWORD'], $row['NAME']);
 	}
 
+	/**
+	 * The connection a registered table lives on, without describing the
+	 * table (cheaper than table($name)->getConnection()). null if the table
+	 * isn't registered.
+	 *
+	 * @return KPDO|null
+	 */
+	public function connectionFor($name, $module = null) {
+		$row = $this->findRow((string) $name, $module);
+
+		return $row ? $this->connection($row['DATABASE_ID']) : null;
+	}
+
 	// forget everything read so far (e.g. after registering or altering a table)
 	public function reload() {
 		$this->rows = null;

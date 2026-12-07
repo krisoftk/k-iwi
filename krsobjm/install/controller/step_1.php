@@ -249,6 +249,10 @@ class ControllerInstallStep1 extends Controller {
 		$stmt->execute();
 		//echo "End of krs_fields table data<br>";
 
+		// per-user IP access rules: registered here (same definition as
+		// tools/upgrade.php), created with the other tables below
+		UtilityDB::registerTable($this->db, 'krs_users_ip_rules', UtilityDB::ipRulesTable());
+
 		// which columns of the framework's tables refer to which table
 		UtilityDB::applyFrameworkReferences($this->db);
 		

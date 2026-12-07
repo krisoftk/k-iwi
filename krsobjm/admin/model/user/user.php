@@ -170,10 +170,11 @@ class ModelAdminUserUser extends Model {
 	}
 
 	// The other ways a user logs in: PIN / RFID tag (krs_users_auth) and API
-	// keys. Installations made before the API keys may not have that table
-	// yet: nothing to delete there.
+	// keys, and the addresses they may log in from (krs_users_ip_rules).
+	// Installations made before those tables may not have them yet: nothing
+	// to delete there.
 	private function deleteCredentials($db, $userId) {
-		foreach (array('krs_users_auth', 'krs_api_keys') as $table) {
+		foreach (array('krs_users_auth', 'krs_api_keys', 'krs_users_ip_rules') as $table) {
 			try {
 				$stmt = $db->prepare('DELETE FROM t:credentials WHERE USER_ID = :user_id');
 				$stmt->bindTable('credentials', $table);
@@ -183,6 +184,99 @@ class ModelAdminUserUser extends Model {
 				// table missing
 			}
 		}
+	}
+
+	// whether the installation has the IP access rules (tools/upgrade.php
+	// adds them to the installations made before 2.0)
+	public function hasIpAccess() {
+		return $this->ipRulesDb() !== null;
+	}
+
+	// The IP access of the user (see Auth::auth_ip_allowed()): array('mode'
+	// => 'all' | 'restricted', 'rules' => addresses and networks), null if
+	// the installation doesn't have the rules. No enabled rules, or an "all"
+	// rule, is 'all'.
+	public function getIpAccess($userId) {
+		$db = $this->ipRulesDb();
+
+		if (!$db) {
+			return null;
+		}
+
+		$stmt = $db->prepare("SELECT TYPE, VALUE FROM t:ip_rules WHERE USER_ID = :user_id AND ENABLED <> 0 ORDER BY ID");
+		$stmt->bindTable('ip_rules', 'krs_users_ip_rules');
+		$stmt->bindParam('user_id', $userId, KPDO::TYPE_INTEGER);
+		$stmt->execute();
+
+		$all = true;
+		$rules = array();
+
+		while (($rule = $stmt->fetch(KPDO::FETCH_ASSOC))) {
+			$type = strtolower(trim((string) $rule['TYPE']));
+
+			if ($type === 'all') {
+				return array('mode' => 'all', 'rules' => array());
+			}
+
+			$all = false;
+
+			if ($type === 'single' || $type === 'cidr') {
+				$rules[] = trim((string) $rule['VALUE']);
+			}
+		}
+
+		return array('mode' => $all ? 'all' : 'restricted', 'rules' => $rules);
+	}
+
+	// Replaces the IP access of the user. 'all': one "all" rule (any
+	// address: what K-iwi 2, which refuses users without rules, also
+	// understands); 'restricted': one rule per address ("single") or network
+	// ("cidr"), already checked by the controller. false if the installation
+	// doesn't have the rules.
+	public function setIpAccess($userId, $mode, array $rules) {
+		$db = $this->ipRulesDb();
+
+		if (!$db) {
+			return false;
+		}
+
+		$stmt = $db->prepare('DELETE FROM t:ip_rules WHERE USER_ID = :user_id');
+		$stmt->bindTable('ip_rules', 'krs_users_ip_rules');
+		$stmt->bindParam('user_id', $userId, KPDO::TYPE_INTEGER);
+		$stmt->execute();
+
+		if ($mode !== 'restricted') {
+			$rules = array('');
+		}
+
+		$type = '';
+		$value = '';
+		$enabled = 1;
+		$createdDate = (int) date('Ymd');
+		$createdTime = date('H:i:s') . ':' . sprintf('%03d', (int) (microtime(true) * 1000) % 1000);
+
+		$stmt = $db->prepare('INSERT INTO t:ip_rules (USER_ID, TYPE, VALUE, ENABLED, CREATED_DATE, CREATED_TIME) VALUES (:user_id, :type, :value, :enabled, :created_date, :created_time)');
+		$stmt->bindTable('ip_rules', 'krs_users_ip_rules');
+		$stmt->bindParam('user_id', $userId, KPDO::TYPE_INTEGER);
+		$stmt->bindParam('type', $type, KPDO::TYPE_VARCHAR);
+		$stmt->bindParam('value', $value, KPDO::TYPE_VARCHAR);
+		$stmt->bindParam('enabled', $enabled, KPDO::TYPE_INTEGER);
+		$stmt->bindParam('created_date', $createdDate, KPDO::TYPE_INTEGER);
+		$stmt->bindParam('created_time', $createdTime, KPDO::TYPE_VARCHAR);
+
+		foreach ($rules as $value) {
+			$type = ($mode !== 'restricted') ? 'all' : ((strpos($value, '/') !== false) ? 'cidr' : 'single');
+			$stmt->execute();
+		}
+
+		return true;
+	}
+
+	// the connection of krs_users_ip_rules, null if it isn't registered
+	private function ipRulesDb() {
+		$schema = $this->schema;
+
+		return ($schema && $schema->hasTable('krs_users_ip_rules')) ? $schema->connectionFor('krs_users_ip_rules') : null;
 	}
 
 	public function getUser($userId) {

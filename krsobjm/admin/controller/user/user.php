@@ -2,6 +2,11 @@
 class ControllerAdminUserUser extends Controller {
 	private $error = array();
 
+	// IP access checked by validateForm(): 'all' or 'restricted', and the
+	// addresses / networks of 'restricted'
+	private $ipMode = 'all';
+	private $ipRules = array();
+
 	public function index() {
 		$this->language->load('admin/user/user');
 
@@ -16,7 +21,11 @@ class ControllerAdminUserUser extends Controller {
 		$this->prepareForm();
 
 		if ($this->isPost() && $this->validateForm()) {
-			$this->model_admin_user_user->addUser($this->request->post);
+			$userId = $this->model_admin_user_user->addUser($this->request->post);
+
+			if ($userId) {
+				$this->model_admin_user_user->setIpAccess($userId, $this->ipMode, $this->ipRules);
+			}
 
 			$this->finishAndRedirect();
 		}
@@ -29,6 +38,7 @@ class ControllerAdminUserUser extends Controller {
 
 		if ($this->isPost() && $this->validateForm()) {
 			$this->model_admin_user_user->editUser($this->request->get['user_id'], $this->request->post);
+			$this->model_admin_user_user->setIpAccess($this->request->get['user_id'], $this->ipMode, $this->ipRules);
 
 			// the default password has been replaced (validateForm requires
 			// at least 8 characters, so it can't be "admin" again)
@@ -191,11 +201,12 @@ class ControllerAdminUserUser extends Controller {
 			'entry_username', 'entry_password', 'entry_confirm', 'entry_firstname', 'entry_lastname',
 			'entry_email', 'entry_status', 'entry_captcha', 'entry_usergroup', 'entry_modules', 'entry_language',
 			'button_save', 'button_cancel', 'button_remove', 'button_add_usergroup',
+			'tab_ip', 'entry_ip_mode', 'text_ip_all', 'text_ip_restricted', 'entry_ip_rules', 'help_ip_rules', 'text_ip_unavailable',
 		) as $key) {
 			$this->data[$key] = $this->language->get($key);
 		}
 
-		foreach (array('warning', 'username', 'password', 'confirm', 'firstname', 'lastname', 'usergroups', 'language') as $field) {
+		foreach (array('warning', 'username', 'password', 'confirm', 'firstname', 'lastname', 'usergroups', 'language', 'ip_rules') as $field) {
 			$this->data['error_' . $field] = isset($this->error[$field]) ? $this->error[$field] : '';
 		}
 
@@ -268,6 +279,24 @@ class ControllerAdminUserUser extends Controller {
 				$this->data[$field] = ($field === 'status') ? 0 : '';
 			}
 		}
+
+		// IP access: from the form, otherwise from the rules of the user
+		$ipAccess = ($userId && !$this->isPost()) ? $this->model_admin_user_user->getIpAccess($userId) : null;
+
+		$this->data['ip_available'] = $this->model_admin_user_user->hasIpAccess();
+
+		if (isset($this->request->post['ip_mode'])) {
+			$this->data['ip_mode'] = ($this->request->post['ip_mode'] === 'restricted') ? 'restricted' : 'all';
+			$this->data['ip_rules'] = (isset($this->request->post['ip_rules']) && is_string($this->request->post['ip_rules'])) ? $this->request->post['ip_rules'] : '';
+		} elseif ($ipAccess) {
+			$this->data['ip_mode'] = $ipAccess['mode'];
+			$this->data['ip_rules'] = implode("\n", $ipAccess['rules']);
+		} else {
+			$this->data['ip_mode'] = 'all';
+			$this->data['ip_rules'] = '';
+		}
+
+		$this->data['text_ip_current'] = sprintf($this->language->get('text_ip_current'), esc(isset($this->request->server['REMOTE_ADDR']) ? $this->request->server['REMOTE_ADDR'] : ''));
 
 		$this->data['password'] = isset($this->request->post['password']) ? $this->request->post['password'] : '';
 		$this->data['confirm']  = isset($this->request->post['confirm']) ? $this->request->post['confirm'] : '';
@@ -343,7 +372,68 @@ class ControllerAdminUserUser extends Controller {
 			$this->error['language'] = $this->language->get('error_language');
 		}
 
+		$this->validateIpAccess($userId);
+
 		return empty($this->error);
+	}
+
+	// IP access (see Auth::auth_ip_allowed()): 'all', or one IP address or
+	// network (IP/prefix, IPv4 or IPv6) per line. An admin can't limit their
+	// own account to addresses that don't include the one they're using:
+	// they'd lose the session at the next page.
+	private function validateIpAccess($userId) {
+		$post = $this->request->post;
+
+		$this->ipMode = (isset($post['ip_mode']) && $post['ip_mode'] === 'restricted') ? 'restricted' : 'all';
+		$this->ipRules = array();
+
+		if ($this->ipMode !== 'restricted') {
+			return;
+		}
+
+		if (!$this->model_admin_user_user->hasIpAccess()) {
+			$this->error['ip_rules'] = $this->language->get('text_ip_unavailable');
+
+			return;
+		}
+
+		$text = (isset($post['ip_rules']) && is_string($post['ip_rules'])) ? $post['ip_rules'] : '';
+
+		foreach (preg_split('/\R/', $text) as $line) {
+			$line = trim($line);
+
+			if ($line === '') {
+				continue;
+			}
+
+			// 128: the VALUE column of the tables made by K-iwi 2
+			if (strlen($line) > 128 || !is_ip_network($line)) {
+				$this->error['ip_rules'] = sprintf($this->language->get('error_ip_rule'), esc($line));
+
+				return;
+			}
+
+			$this->ipRules[] = $line;
+		}
+
+		$this->ipRules = array_values(array_unique($this->ipRules));
+
+		if (!$this->ipRules) {
+			$this->error['ip_rules'] = $this->language->get('error_ip_rules');
+
+			return;
+		}
+
+		$ip = isset($this->request->server['REMOTE_ADDR']) ? (string) $this->request->server['REMOTE_ADDR'] : '';
+		$rules = array();
+
+		foreach ($this->ipRules as $value) {
+			$rules[] = array('TYPE' => (strpos($value, '/') !== false) ? 'cidr' : 'single', 'VALUE' => $value);
+		}
+
+		if ($userId && (string) $userId === (string) $this->user->getId() && !Auth::ip_rules_allow($ip, $rules)) {
+			$this->error['ip_rules'] = sprintf($this->language->get('error_ip_self'), esc($ip));
+		}
 	}
 
 	// languages the user can choose: the active ones of krs_languages

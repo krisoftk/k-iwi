@@ -1,5 +1,6 @@
 <?php
 class Auth {
+	private $registry;
 	private $session;
 	private $log;
 	private $config;
@@ -7,6 +8,7 @@ class Auth {
 	private $loginBlocked = false;
 	
 	public function __construct($registry) {
+		$this->registry = $registry;
 		$this->session = $registry->get('session');
 		$this->log = $registry->get('log');
 		$this->config = $registry->get('config');
@@ -356,6 +358,101 @@ class Auth {
 
 		// same check as the login and the API keys: a disabled user can't run
 		return ($details && !empty($details['ACTIVATION'])) ? $details : false;
+	}
+
+	// Per-user IP access (krs_users_ip_rules, Admin > Users > IP access):
+	// whether the user may work from the address of this request. That's
+	// REMOTE_ADDR, already the real client's behind a proxy listed in
+	// setting.trusted_proxies (see apply_trusted_proxies()): the X-Forwarded-*
+	// headers of anyone else are never believed. Checked at the login, at
+	// every request of a session and for every API key; not on the command
+	// line, which has no address. $context only goes into the log line of a
+	// refusal. If the rules can't be read the answer is no.
+	public function auth_ip_allowed($user_id, $context = '') {
+		$ip = isset($_SERVER['REMOTE_ADDR']) ? self::plain_ip((string) $_SERVER['REMOTE_ADDR']) : '';
+		$rules = $this->ip_rules($user_id);
+
+		$allowed = ($rules !== null) && self::ip_rules_allow($ip, $rules);
+
+		if (!$allowed && $this->log) {
+			$this->log->write('IP access: user #' . (int) $user_id . ' refused from ' . ($ip !== '' ? $ip : '(no address)') . ($context !== '' ? ' (' . $context . ')' : ''));
+		}
+
+		return $allowed;
+	}
+
+	// $rules: the enabled rules of a user, each array('TYPE' => ..., 'VALUE'
+	// => ...). No rules, or an "all" rule: any address. Otherwise the address
+	// must match a "single" (an IP) or "cidr" (IP/prefix) rule, IPv4 or IPv6;
+	// malformed values and unknown types match nothing.
+	public static function ip_rules_allow($ip, array $rules) {
+		if (!$rules) {
+			return true;
+		}
+
+		$networks = array();
+
+		foreach ($rules as $rule) {
+			$type = strtolower(trim((string) $rule['TYPE']));
+			$value = trim((string) $rule['VALUE']);
+
+			if ($type === 'all') {
+				return true;
+			}
+
+			if (($type === 'single' || $type === 'cidr') && is_ip_network($value)) {
+				$networks[] = $value;
+			}
+		}
+
+		$ip = self::plain_ip((string) $ip);
+
+		return $ip !== '' && ip_in_networks($ip, $networks);
+	}
+
+	// an IPv4 address written as IPv6 (::ffff:192.0.2.1, on dual-stack
+	// servers) as plain IPv4, so the IPv4 rules match it
+	private static function plain_ip($ip) {
+		if (stripos($ip, '::ffff:') === 0 && filter_var(substr($ip, 7), FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+			return substr($ip, 7);
+		}
+
+		return $ip;
+	}
+
+	// The enabled rules of the user, null if they can't be read. An
+	// installation without the table (not upgraded to 2.0 yet) has none.
+	private function ip_rules($user_id) {
+		$schema = $this->registry ? $this->registry->get('schema') : null;
+
+		if (!$schema || !$schema->hasTable('krs_users_ip_rules')) {
+			return array();
+		}
+
+		try {
+			$db = $schema->connectionFor('krs_users_ip_rules');
+
+			if (!$db) {
+				return null;
+			}
+
+			$user_id = (int) $user_id;
+
+			$stmt = $db->prepare("SELECT TYPE, VALUE FROM t:krs_users_ip_rules WHERE USER_ID = :user_id AND ENABLED <> 0");
+			$stmt->bindTable("krs_users_ip_rules", "krs_users_ip_rules");
+			$stmt->bindParam(":user_id", $user_id, KPDO::TYPE_INTEGER);
+			$stmt->execute();
+
+			$rules = $stmt->fetchAll(KPDO::FETCH_ASSOC);
+
+			return is_array($rules) ? $rules : array();
+		} catch (KPDOException $e) {
+			if ($this->log) {
+				$this->log->write('IP access: krs_users_ip_rules can\'t be read (run tools/upgrade.php): ' . $e->getMessage());
+			}
+
+			return null;
+		}
 	}
 
 	public function auth_get_details($user_id) {

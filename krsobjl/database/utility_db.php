@@ -163,6 +163,7 @@ class UtilityDB
 			array('krs_progs_menuitems_map', 'MENUITEMS_ID', 'krs_menuitems', ''),
 			array('krs_users_auth', 'USER_ID', 'krs_users', ''),
 			array('krs_api_keys', 'USER_ID', 'krs_users', ''),
+			array('krs_users_ip_rules', 'USER_ID', 'krs_users', ''),
 		);
 	}
 
@@ -206,6 +207,22 @@ class UtilityDB
 	// before the table existed. $fields: array(NAME, KPDO type, type parameter
 	// or null, KPDO attributes). Returns true if it created the table.
 	static function ensureTable($db, $name, $fields) {
+		$definition = UtilityDB::registerTable($db, $name, $fields);
+
+		if ($definition === false) {
+			return false;
+		}
+
+		$db->createTable($name, $definition);
+
+		return true;
+	}
+
+	// Registers a framework table in krs_tables and krs_fields without
+	// creating it: for a table the database already has (e.g. made by
+	// another version of the framework). Returns the definition for
+	// KPDO::createTable(), false if the table was registered already.
+	static function registerTable($db, $name, $fields) {
 		$stmt = $db->prepare("SELECT ID FROM t:krs_tables WHERE NAME = :name");
 		$stmt->bindTable("krs_tables", "krs_tables");
 		$stmt->bindParam(":name", $name, KPDO::TYPE_VARCHAR);
@@ -243,9 +260,23 @@ class UtilityDB
 			$definition[] = array($field_name, array($type['NAME'], $type['PARAM']), $attribute);
 		}
 
-		$db->createTable($name, $definition);
+		return $definition;
+	}
 
-		return true;
+	// The per-user IP access rules (see Auth::auth_ip_allowed()), as
+	// ensureTable() wants them: the same columns as the table K-iwi 2 made,
+	// so an existing one is used as it is
+	static function ipRulesTable() {
+		return array(
+			array('ID',           KPDO::TYPE_INTEGER,  null,  KPDO::PRIMARY_KEY|KPDO::NOT_NULL|KPDO::AUTO_INCREMENT),
+			array('USER_ID',      KPDO::TYPE_INTEGER,  null,  KPDO::NOT_NULL|KPDO::INDEX),
+			array('TYPE',         KPDO::TYPE_VARCHAR,  '255', KPDO::NOT_NULL),
+			array('VALUE',        KPDO::TYPE_VARCHAR,  '255', KPDO::NOT_NULL),
+			array('ENABLED',      KPDO::TYPE_SMALLINT, null,  KPDO::NOT_NULL),
+			array('NOTE',         KPDO::TYPE_VARCHAR,  '255', null),
+			array('CREATED_DATE', KPDO::TYPE_INTEGER,  null,  KPDO::NOT_NULL),
+			array('CREATED_TIME', KPDO::TYPE_VARCHAR,  '255', KPDO::NOT_NULL),
+		);
 	}
 
 	private static function findType($db, $name, $param) {

@@ -22,7 +22,9 @@
  * It also writes config/installed.ini, the address of the installation
  * that K-iwi 2.0 reads, from the krsobjp/globals.php of the old installer,
  * and adds the metadata columns of 2.0 (krs_fields.REF_TABLE, REF_FIELD,
- * VALIDATION; IS_READ_ONLY of krs_tables and krs_databases).
+ * VALIDATION; IS_READ_ONLY of krs_tables and krs_databases), and the
+ * krs_users_ip_rules table of the per-user IP access (an existing one, made
+ * by K-iwi 2, is only registered and its rules are applied from then on).
  *
  * The IDs of users, groups, programs and menus stay the same, so the tables
  * of the modules that refer to them keep working, and so do the passwords:
@@ -323,12 +325,22 @@ $newTables = array(
 		array('IP',       KPDO::TYPE_VARCHAR, '255', KPDO::NOT_NULL),
 		array('TIME',     KPDO::TYPE_INTEGER, null,  KPDO::NOT_NULL),
 	),
+	// per-user IP access (2.0); K-iwi 2 made the same table
+	'krs_users_ip_rules' => UtilityDB::ipRulesTable(),
 );
 
 foreach ($newTables as $table => $fields) {
 	$registered = (bool) value($db, "SELECT COUNT(*) FROM krs_tables WHERE NAME = :name", array(':name' => $table));
+	$exists = table_exists($db, $table);
 
-	if (!$registered || !table_exists($db, $table)) {
+	if (!$registered && $exists) {
+		// already in the database (made by another version): only registered
+		if ($apply) {
+			UtilityDB::registerTable($db, $table, $fields);
+		}
+
+		change("$table: registered in krs_tables and krs_fields (the table is already there: kept, with its rows)");
+	} elseif (!$registered || !$exists) {
 		if ($apply) {
 			if ($registered) {
 				// registered but missing: ensureTable would skip it
@@ -363,13 +375,15 @@ if (table_exists($db, 'krs_session')) {
 }
 
 if (table_exists($db, 'krs_users_ip_rules')) {
-	$n = count_rows($db, 'krs_users_ip_rules');
-	$enabled = count_rows($db, 'krs_users_ip_rules', 'ENABLED <> 0');
+	// Since 2.0 the enabled rules are applied (Auth::auth_ip_allowed()):
+	// whoever has some, and no "all" rule, works only from those addresses.
+	// Users without rules work from anywhere (K-iwi 2 refused them instead).
+	$restricted = (int) value($db, "SELECT COUNT(DISTINCT USER_ID) FROM krs_users_ip_rules WHERE ENABLED <> 0 AND USER_ID NOT IN (SELECT USER_ID FROM krs_users_ip_rules WHERE ENABLED <> 0 AND LOWER(TYPE) = 'all')");
 
-	if ($enabled) {
-		warn("krs_users_ip_rules: $enabled enabled rule(s) out of $n: the 1.0 doesn't apply them (the table is left as it is)");
+	if ($restricted) {
+		warn("krs_users_ip_rules: $restricted user(s) can log in only from the addresses listed for them (Admin > Users > IP access): applied since 2.0");
 	} else {
-		ok("krs_users_ip_rules: $n rule(s), none enabled; not used by the 1.0, left as it is");
+		ok("krs_users_ip_rules: no user limited to some addresses");
 	}
 }
 

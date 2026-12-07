@@ -171,7 +171,8 @@ The standard layout, which the generator also produces:
 - Metadata: `krs_databases`, `krs_tables`, `krs_fields`, `krs_types`, `krs_modules` (tree via `PARENT_ID`).
 - Users/ACL: `krs_users`, `krs_usergroups`, `krs_user_usergroup_map`, `krs_users_modules_map`,
   `krs_usergroups_modules_map`, `krs_progs`, `krs_progs_modules_map`, `krs_progs_usergroups_map`,
-  `krs_users_auth` (PIN/RFID hashes), `krs_api_keys` (SHA-256 only), `krs_login_attempts`.
+  `krs_users_auth` (PIN/RFID hashes), `krs_api_keys` (SHA-256 only), `krs_login_attempts`,
+  `krs_users_ip_rules` (2.0, IP access per user; registered by the installer via `UtilityDB::registerTable`).
 - Menu: `krs_menu_type`, `krs_menuitems`, `krs_progs_menuitems_map`, `krs_menutype_modules_map`.
 - Other: `krs_session`, `krs_languages`, `krs_scheduler`.
 
@@ -180,6 +181,14 @@ The standard layout, which the generator also produces:
 - **Authentication** (`krsobjl/authentication/auth.php`, `krsobjl/system/user.php`): bcrypt passwords
   (old salted sha1 hashes are upgraded on login), login lockout via `krs_login_attempts`, PIN/RFID login,
   API keys. `User` holds details + groups.
+- **IP access per user (2.0)**: `Auth::auth_ip_allowed($userId, $context)` on `REMOTE_ADDR` (already the client's
+  behind `setting.trusted_proxies`), checked in `User::login()` (refused like wrong credentials), in
+  `User::__construct()` for the session user (dropped) and in `loginByApiKey()`; not on the CLI or for PIN/RFID
+  lookups. Rules `krs_users_ip_rules` (`TYPE` all/single/cidr, `VALUE`, `ENABLED`; same table as K-iwi 2):
+  no enabled rules or an `all` rule = any address (K-iwi 2 denied users without rules). Matching
+  `Auth::ip_rules_allow()` (reuses `is_ip_network`/`ip_in_networks`, IPv4-mapped IPv6 as IPv4). Unregistered
+  table = no rules (non-upgraded installs); unreadable = deny + log. Admin: user form tab "IP access"
+  (`getIpAccess`/`setIpAccess`; 'all' is saved as an `all` row; self-lockout refused). Refusals in `logs/error.txt`.
 - **Permissions = programs**: a `krs_progs` row (`PROG` + module via `krs_progs_modules_map`, `PATTERN`
   `mvc` or `''`/`direct`) is granted to groups with READ/WRITE/EXECUTION(=delete) flags
   (`Auth::PERM_READ=4, PERM_WRITE=2, PERM_DELETE=1`; `hasPermission($progId, $mode)` = at least those bits).

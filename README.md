@@ -65,6 +65,10 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
     (`logs/scheduler.lock`), over HTTP too.
   - The "page not found" answers with HTTP 404 (still 200 to KAJAX calls,
     like "forbidden").
+  - IP access per user (Admin > Users > IP access): a user can be limited
+    to some IP addresses and networks, IPv4 or IPv6, for the login, the
+    session and their API keys (see [Security](#security)). Users without
+    rules work from anywhere, as before.
 - **1.1.1** (2026-12-07) — fixes.
   - MySQL: after `commit()` or `rollBack()` the connection goes back to
     autocommit. Before, the writes made after a transaction were left
@@ -204,6 +208,11 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
   `REF_FIELD`, `VALIDATION`, `IS_READ_ONLY` of `krs_tables` and
   `krs_databases`, all nullable) and the references between the framework's
   tables. Until then the framework works without them.
+- It also adds the table of the IP access per user, `krs_users_ip_rules`.
+  A database used by K-iwi 2 already has it: it's only registered, and from
+  then on its rules are applied (the report says how many users are limited
+  to some addresses). Unlike K-iwi 2, a user without rules isn't refused:
+  they work from any address.
 
 ### From before 1.0
 
@@ -693,6 +702,25 @@ before deploying to production in general):
   Doing it in the web server instead works too (Apache `mod_remoteip` and
   `SetEnvIf X-Forwarded-Proto https HTTPS=on`, nginx `set_real_ip_from` and
   `fastcgi_param HTTPS on`): then leave the setting empty.
+- **Limit users to some addresses** (Admin > Users > IP access): choose
+  "Only the addresses below" and list IP addresses (`203.0.113.10`) or
+  networks (`203.0.113.0/24`, `2001:db8::/32`), one per line. The user can
+  then log in only from there, a session moved to another address is closed
+  at the next page, and their API keys work only from there too (a user
+  that cron calls over HTTP must list the server's own address). The command
+  line isn't limited. Users without rules work from anywhere. The address
+  is the one of the connection, or the real client's behind a proxy listed
+  in `setting.trusted_proxies` (see below): the `X-Forwarded-For` of anyone
+  else is ignored. A refused login gets the same message as a wrong
+  password; `logs/error.txt` says why (`IP access: user #12 refused from
+  ...`). The admin form won't save a list that leaves out the address you're
+  using for your own account. If you lock yourself out anyway, remove your
+  rules from the database:
+
+  ```sql
+  DELETE FROM krs_users_ip_rules WHERE USER_ID = (SELECT ID FROM krs_users WHERE USERNAME = 'admin');
+  ```
+
 - **Site POST requests carry a CSRF token**: every POST made with the session
   cookie must send back the session's token, or it's refused ("The page has
   expired"). KAJAX and jQuery's `$.ajax` add it on their own (`X-CSRF-Token`

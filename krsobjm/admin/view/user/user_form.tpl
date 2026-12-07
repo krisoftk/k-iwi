@@ -20,6 +20,7 @@
 			<div class="vtabs">
 				<a href="#tab-user"><?php echo $tab_user; ?></a>
 				<a href="#tab-group"><?php echo $tab_group; ?></a>
+				<a href="#tab-ip"><?php echo $tab_ip; ?></a>
 			</div>
 			<form action="<?php echo $action; ?>" method="post" enctype="multipart/form-data" id="form">
 				<div id="tab-user" class="vtabs-content">
@@ -128,6 +129,30 @@
 								<td class="left"><a onclick="addUsergroup();" class="button"><?php echo $button_add_usergroup; ?></a></td>
 							</tr>
 						</tfoot>
+					</table>
+				</div>
+				<div id="tab-ip" class="vtabs-content">
+					<table class="form">
+						<?php if (!$ip_available): ?>
+						<tr>
+							<td colspan="2"><div class="attention"><?php echo $text_ip_unavailable; ?></div></td>
+						</tr>
+						<?php endif; ?>
+						<tr>
+							<td><?php echo $entry_ip_mode; ?></td>
+							<td>
+								<label><input type="radio" name="ip_mode" value="all"<?php echo ($ip_mode !== 'restricted') ? ' checked="checked"' : ''; ?> /> <?php echo $text_ip_all; ?></label><br />
+								<label><input type="radio" name="ip_mode" value="restricted"<?php echo ($ip_mode === 'restricted') ? ' checked="checked"' : ''; ?> /> <?php echo $text_ip_restricted; ?></label>
+							</td>
+						</tr>
+						<tr>
+							<td><?php echo $entry_ip_rules; ?></td>
+							<td>
+								<textarea name="ip_rules" rows="8" cols="50"><?php echo esc($ip_rules); ?></textarea>
+								<p class="muted"><?php echo $help_ip_rules; ?><br /><?php echo $text_ip_current; ?></p>
+								<?php if ($error_ip_rules): ?><span class="error"><?php echo $error_ip_rules; ?></span><?php endif; ?>
+							</td>
+						</tr>
 					</table>
 				</div>
 			</form>
