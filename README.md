@@ -37,6 +37,12 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
 
 ## Release log
 
+- **1.1.1** (2026-12-07) — fixes.
+  - MySQL: after `commit()` or `rollBack()` the connection goes back to
+    autocommit. Before, the writes made after a transaction were left
+    uncommitted: lost at the end of the request (including the session
+    saved in `krs_session` with `setting.use_session_db`), or undone by
+    the `rollBack()` of a later transaction.
 - **1.1.0** (2026-12-06) — libraries in plain PHP, upgrades from older
   versions.
   - New libraries, needing only zlib and iconv (see
