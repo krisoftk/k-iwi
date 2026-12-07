@@ -163,7 +163,7 @@ class MysqlDriver implements iDriverDB {
 			
 			throw new KPDOException("Transaction Error" . $this->link->error, $this->link->errno);
 		}
-		$this->inTransaction = FALSE;
+		$this->endTransaction();
 		return TRUE;
 	}
 	
@@ -172,10 +172,23 @@ class MysqlDriver implements iDriverDB {
 			$this->errorCode = $this->link->errno;
 			$this->errorInfo = array($this->link->sqlstate, $this->errorCode, $this->link->error);
 						
-			throw new KPDOException("Transaction Error" . $this->link->error, $this->link->errno);
+			$e = new KPDOException("Transaction Error" . $this->link->error, $this->link->errno);
+			// the transaction is over anyway: back to autocommit before throwing
+			$this->endTransaction();
+			throw $e;
 		}
-		$this->inTransaction = FALSE;
+		$this->endTransaction();
 		return TRUE;
+	}
+	
+	// After commit or rollback the connection goes back to autocommit, as
+	// before beginTransaction(): otherwise every write made afterwards in the
+	// same request stayed in an implicit transaction that nobody committed,
+	// and was lost when the connection closed (e.g. the session saved in
+	// krs_session at the end of the request).
+	private function endTransaction() {
+		$this->link->autocommit(TRUE);
+		$this->inTransaction = FALSE;
 	}
 	
 	public function inTransaction() {
