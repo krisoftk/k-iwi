@@ -23,7 +23,8 @@
  * that K-iwi 2.0 reads, from the krsobjp/globals.php of the old installer,
  * and adds the metadata columns of 2.0 (krs_fields.REF_TABLE, REF_FIELD,
  * VALIDATION; IS_READ_ONLY, ALIAS and IS_ACTIVE of krs_tables and
- * krs_databases; krs_types.BASE_VALIDATION), and the
+ * krs_databases; krs_types.BASE_VALIDATION; krs_databases.PASSWORD made
+ * 255 characters long), and the
  * krs_users_ip_rules table of the per-user IP access (an existing one, made
  * by K-iwi 2, is only registered and its rules are applied from then on).
  *
@@ -232,8 +233,19 @@ foreach (rows($db, "SELECT d.ID, d.TYPE, d.NAME, d.IP, d.PORT, d.USERNAME, d.PAS
 		});
 
 		try {
-			new KPDO($conn['TYPE'], $conn['IP'], $conn['PORT'], $conn['USERNAME'], $conn['PASSWORD'], $schema);
-			ok("connection {$conn['ID']}: its credentials open $schema");
+			$password = UtilityDB::connectionPassword($conn);
+		} catch (KPDOException $e) {
+			// env: or file: that this shell can't resolve (the message names
+			// the variable or the file only)
+			$password = null;
+			warn($e->getMessage() . ": the credentials of the row aren't checked");
+		}
+
+		try {
+			if ($password !== null) {
+				new KPDO($conn['TYPE'], $conn['IP'], $conn['PORT'], $conn['USERNAME'], $password, $schema);
+				ok("connection {$conn['ID']}: its credentials open $schema");
+			}
 		} catch (Throwable $e) {
 			warn("connection {$conn['ID']}: its credentials (user and password in krs_databases) can't open $schema on {$conn['IP']}: give that user access, or change the row");
 		}
@@ -407,6 +419,20 @@ $metadataColumns = array(
 );
 
 $metadataReady = true;
+
+// krs_databases.PASSWORD: 255 characters (long passwords, env:/file:
+// references, see UtilityDB::connectionPassword()), it was 45
+$passwordLength = (int) value($db, "SELECT CHARACTER_MAXIMUM_LENGTH FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = :schema AND TABLE_NAME = 'krs_databases' AND COLUMN_NAME = 'PASSWORD'", array(':schema' => $schema));
+
+if ($passwordLength >= 255) {
+	ok("krs_databases.PASSWORD ($passwordLength characters)");
+} else {
+	if ($apply) {
+		$db->exec("ALTER TABLE krs_databases MODIFY PASSWORD varchar(255) NOT NULL");
+	}
+
+	change("krs_databases.PASSWORD: from $passwordLength to 255 characters");
+}
 
 foreach ($metadataColumns as $column) {
 	list($table, $name, $definition, $purpose) = $column;

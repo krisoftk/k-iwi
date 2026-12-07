@@ -72,14 +72,14 @@ class ControllerAdminToolImportTables extends Controller {
 			),
 		);
 
-		foreach (array('button_insert', 'text_select', 'text_type', 'text_name', 'text_ip', 'text_port', 'text_username', 'text_password', 'text_database', 'text_module_id') as $key) {
+		foreach (array('button_insert', 'text_select', 'text_type', 'text_name', 'text_ip', 'text_port', 'text_username', 'text_password', 'help_password', 'text_database', 'text_module_id') as $key) {
 			$this->data[$key] = $this->language->get($key);
 		}
 
 		$this->data['action_insert_database'] = $this->url->link('admin/tool/import_tables/insert_database', 'token=' . $this->session->data['token'], 'SSL');
 		$this->data['action_insert_table']    = $this->url->link('admin/tool/import_tables/insert_table', 'token=' . $this->session->data['token'], 'SSL');
 
-		foreach (array('type', 'name_database', 'name_table', 'ip', 'username', 'database_id') as $field) {
+		foreach (array('type', 'name_database', 'name_table', 'ip', 'username', 'password', 'database_id') as $field) {
 			$this->data['error_' . $field] = isset($this->error[$field]) ? $this->error[$field] : '';
 		}
 
@@ -110,6 +110,11 @@ class ControllerAdminToolImportTables extends Controller {
 			if ($length < 1 || $length > 32) {
 				$this->error[$errorKey] = $this->language->get('error_' . $field);
 			}
+		}
+
+		// krs_databases.PASSWORD: the password or env:NAME / file:/path
+		if (isset($this->request->post['password']) && utf8_strlen($this->request->post['password']) > 255) {
+			$this->error['password'] = $this->language->get('error_password');
 		}
 
 		return empty($this->error);

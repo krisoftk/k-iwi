@@ -108,7 +108,8 @@ abstract class Install {
 				$host = $row['IP'];
 				$port = $row['PORT'];
 				$username = $row['USERNAME'];
-				$password = $row['PASSWORD'];
+				// a reference (env:, file:) or the password itself
+				$password = UtilityDB::connectionPassword($row);
 			} else {
 				$database_id = '';
 				$driver = '';

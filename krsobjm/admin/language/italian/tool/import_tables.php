@@ -8,6 +8,7 @@ $_['text_ip'] 				= 'IP:';
 $_['text_port'] 			= 'Porta:';
 $_['text_username'] 		= 'Username:';
 $_['text_password'] 		= 'Password:';
+$_['help_password'] 		= 'La password, oppure dove trovarla per non tenerla nel database: env:NOME (una variabile d\'ambiente) o file:/percorso/assoluto (la prima riga del file).';
 $_['text_database'] 		= 'Database:';
 $_['text_module_id'] 		= 'ID Modulo:';
 
@@ -22,4 +23,5 @@ $_['error_ip'] 				= 'Campo obbligatorio (Max 32 caratteri)';
 $_['error_username'] 		= 'Campo obbligatorio (Max 32 caratteri)';
 $_['error_database_id'] 	= 'Seleziona un database';
 $_['error_module_id'] 		= "Inserisci l'ID del modulo";
+$_['error_password'] 		= 'Massimo 255 caratteri';
 ?>

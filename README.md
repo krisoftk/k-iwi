@@ -80,6 +80,12 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
     opened to a connection turned off; never the framework's own), and the
     rules of `krs_types.BASE_VALIDATION` apply to every column of that type
     (see [Tables and columns](#tables-and-columns-schema)).
+  - Passwords of the other connections out of the database: the password
+    of a connection (`krs_databases.PASSWORD`, Admin > Tools > Import
+    Tables) can be `env:NAME` or `file:/absolute/path` instead of the
+    password itself, or come from a function of yours
+    (`UtilityDB::setPasswordResolver()`); the column is now 255 characters
+    long (see [Security](#security)).
   - IP access per user (Admin > Users > IP access): a user can be limited
     to some IP addresses and networks, IPv4 or IPv6, for the login, the
     session and their API keys (see [Security](#security)). Users without
@@ -219,6 +225,9 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
   installation.url_http = "http://www.example.com/"
   installation.url_https = "https://www.example.com/"
   ```
+- It makes `krs_databases.PASSWORD` 255 characters long (it was 45), and
+  says which connections give their password as `env:` or `file:` that the
+  shell running it can't resolve (it checks the credentials of the others).
 - The same command adds the metadata columns of 2.0 (`krs_fields.REF_TABLE`,
   `REF_FIELD`, `VALIDATION`; `IS_READ_ONLY`, `ALIAS` and `IS_ACTIVE` of
   `krs_tables` and `krs_databases`; `krs_types.BASE_VALIDATION`: nullable,
@@ -686,6 +695,23 @@ before deploying to production in general):
   to be used as-is.
 - **Make sure the DocumentRoot points to `krsobjp`** (step 1 of the install):
   `config/config.ini` holds the database password.
+- **Keep the passwords of the other connections out of the database**: the
+  connections added with Admin > Tools > Import Tables keep their password
+  in `krs_databases`, readable by whoever reads that table (a backup, a
+  dump). Write there where to find it instead:
+
+  - `env:ERP_DB_PASSWORD`: an environment variable, set for the web server
+    (`SetEnv ERP_DB_PASSWORD ...` of Apache, `env[ERP_DB_PASSWORD]` of
+    PHP-FPM) and for cron if the scheduler uses the connection;
+  - `file:/etc/kiwi/erp_db_password`: the first line of a file outside the
+    web root, readable only by the web server's user (and cron's).
+
+  A reference that can't be resolved stops the connection with an error
+  naming the variable or the file, never the password. For a vault or a
+  decryption, `UtilityDB::setPasswordResolver(function ($row) { ... })`,
+  registered before the first connection, gives the password of a
+  `krs_databases` row (`null`: the rules above apply). The framework's own
+  connection keeps reading `config/config.ini`.
 - **Failed logins are limited**: after 5 wrong passwords in 15 minutes for the
   same username from the same IP address, that pair can't log in until the
   15 minutes have passed (the table `krs_login_attempts` is created on its own

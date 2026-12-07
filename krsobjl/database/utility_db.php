@@ -83,8 +83,9 @@ class UtilityDB
 			$stmt->execute();
 			
 			$database_info = $stmt->fetch();
+			$database_info['ID'] = $database_id;
 				
-			$db2 = new KPDO($database_info['TYPE'], $database_info['IP'], $database_info['PORT'], $database_info['USERNAME'], $database_info['PASSWORD'], $database_info['NAME']); 
+			$db2 = new KPDO($database_info['TYPE'], $database_info['IP'], $database_info['PORT'], $database_info['USERNAME'], UtilityDB::connectionPassword($database_info), $database_info['NAME']); 
 							
 			return $db2;
 		} catch (KPDOException $e) {
@@ -93,6 +94,93 @@ class UtilityDB
 		}
 	}
 	
+	private static $passwordResolver = null;
+
+	/**
+	 * A function that gives the password of a connection of krs_databases,
+	 * asked before anything else: fn(array $row): ?string, $row being the
+	 * krs_databases row (ID, TYPE, NAME, IP, PORT, USERNAME, PASSWORD...).
+	 * null from it = not its business, the usual rules follow (see
+	 * connectionPassword()). For a vault, a decryption... Register it before
+	 * the first connection is opened; null removes it.
+	 */
+	static function setPasswordResolver($resolver) {
+		if ($resolver !== null && !is_callable($resolver)) {
+			throw new InvalidArgumentException('The password resolver must be callable');
+		}
+
+		self::$passwordResolver = $resolver;
+	}
+
+	/**
+	 * The password to open the connection of a krs_databases row with. Its
+	 * PASSWORD column holds the password itself or, to keep it out of the
+	 * database, where to find it:
+	 *
+	 *   env:NAME          the environment variable NAME (SetEnv of Apache,
+	 *                     the environment of PHP-FPM, of cron...)
+	 *   file:/abs/path    the first line of a file, e.g. outside the web root
+	 *                     and readable only by the web server's user
+	 *
+	 * The resolver of setPasswordResolver(), if any, comes first. A reference
+	 * that can't be resolved throws KPDOException: the connection is never
+	 * tried with the reference as the password. The message names the
+	 * variable or the file, never a password.
+	 */
+	static function connectionPassword(array $row) {
+		$id = isset($row['ID']) ? '#' . $row['ID'] : (isset($row['NAME']) ? $row['NAME'] : '');
+
+		if (self::$passwordResolver !== null) {
+			$password = call_user_func(self::$passwordResolver, $row);
+
+			if ($password !== null) {
+				return (string) $password;
+			}
+		}
+
+		$stored = isset($row['PASSWORD']) ? (string) $row['PASSWORD'] : '';
+
+		if (strncmp($stored, 'env:', 4) === 0) {
+			$name = substr($stored, 4);
+
+			if (!preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $name)) {
+				throw new KPDOException("Password of connection $id: not a variable name after env:");
+			}
+
+			$password = getenv($name);
+
+			if ($password === false && isset($_SERVER[$name]) && is_string($_SERVER[$name])) {
+				$password = $_SERVER[$name];
+			}
+
+			if ($password === false) {
+				throw new KPDOException("Password of connection $id: the environment variable $name isn't set");
+			}
+
+			return $password;
+		}
+
+		if (strncmp($stored, 'file:', 5) === 0) {
+			$path = substr($stored, 5);
+
+			if (!preg_match('#^(/|[A-Za-z]:[\\\\/])#', $path) || preg_match('#(^|[\\\\/])\.\.([\\\\/]|$)#', $path)) {
+				throw new KPDOException("Password of connection $id: file: needs an absolute path, without ..");
+			}
+
+			$content = is_file($path) && is_readable($path) ? @file_get_contents($path) : false;
+
+			if ($content === false) {
+				throw new KPDOException("Password of connection $id: can't read $path");
+			}
+
+			$lines = preg_split('/\r\n|\n|\r/', $content, 2);
+
+			return $lines[0];
+		}
+
+		return $stored;
+	}
+
 	/**
 	 * Writes metadata columns of krs_fields (REF_TABLE, REF_FIELD,
 	 * VALIDATION: column => value, '' = none) for the column $column of the

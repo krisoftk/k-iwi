@@ -93,7 +93,9 @@ final class SchemaRepository {
 	 * row that names the framework's own database (same driver, host, port,
 	 * user and database as config.ini) uses the framework's connection. null
 	 * for an unknown row and for an inactive one (IS_ACTIVE = 0): nothing is
-	 * opened to a database turned off.
+	 * opened to a database turned off. The password may be a reference (see
+	 * UtilityDB::connectionPassword()); one that can't be resolved throws
+	 * KPDOException, as a failed connection does.
 	 *
 	 * @return KPDO|null
 	 */
@@ -111,7 +113,7 @@ final class SchemaRepository {
 			return $this->connections[$databaseId] = null;
 		}
 
-		return $this->connections[$databaseId] = $this->isFrameworkDatabase($row) ? $this->db() : new KPDO($row['TYPE'], $row['IP'], $row['PORT'], $row['USERNAME'], $row['PASSWORD'], $row['NAME']);
+		return $this->connections[$databaseId] = $this->isFrameworkDatabase($row) ? $this->db() : new KPDO($row['TYPE'], $row['IP'], $row['PORT'], $row['USERNAME'], UtilityDB::connectionPassword($row), $row['NAME']);
 	}
 
 	/**

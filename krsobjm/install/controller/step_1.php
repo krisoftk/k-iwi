@@ -52,7 +52,9 @@ class ControllerInstallStep1 extends Controller {
 		array("IP", array(KPDO::TYPE_VARCHAR, 45), KPDO::NOT_NULL|KPDO::UNIQUE),
 		array("PORT", array(KPDO::TYPE_VARCHAR, 5), KPDO::NOT_NULL|KPDO::UNIQUE),
 		array("USERNAME", array(KPDO::TYPE_VARCHAR, 45), KPDO::NOT_NULL),
-		array("PASSWORD", array(KPDO::TYPE_VARCHAR, 45), KPDO::NOT_NULL),
+		// the password or where to find it: env:NAME, file:/path (see
+		// UtilityDB::connectionPassword())
+		array("PASSWORD", array(KPDO::TYPE_VARCHAR, 255), KPDO::NOT_NULL),
 		array("MODULE_ID", array(KPDO::TYPE_INTEGER), KPDO::NOT_NULL|KPDO::UNIQUE),
 		// 1: the framework's data layer doesn't write to this connection
 		array("IS_READ_ONLY", array(KPDO::TYPE_SMALLINT)),

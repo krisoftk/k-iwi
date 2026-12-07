@@ -139,6 +139,11 @@ The standard layout, which the generator also produces:
   `UtilityDB::getDBfromTable('krs_x' [, module])` returns the KPDO connection that owns that table.
   Framework code always gets its connection this way, never assuming the main `$db`.
   `UtilityDB::getDBfromModule()` and `UtilityDB::ensureTable()` (create-if-missing) also exist.
+- **Connection passwords (2.0)**: every connection opened from a `krs_databases` row (SchemaRepository::connection,
+  UtilityDB::get_connection_DB, Install::createTable, upgrade.php's check) takes its password from
+  `UtilityDB::connectionPassword($row)`: optional resolver (`setPasswordResolver(callable)`, null = next rule), then
+  `env:NAME` (getenv, then `$_SERVER`), `file:/abs/path` (first line; relative or `..` refused), else the value
+  itself. Unresolvable reference → KPDOException naming the variable/file. `PASSWORD` is varchar(255) (was 45).
 - `createTable()` columns: `array(name, array(type, len[, scale]), attributes[, default])`; the default (2.0) goes
   through `KPDO::defaultClause()` (shared by both drivers: NULL only if nullable, numbers validated, text quoted by
   the driver, `CURRENT_TIMESTAMP` for TIMESTAMP/DATETIME, ignored on auto-increment; bad default → KPDOException).

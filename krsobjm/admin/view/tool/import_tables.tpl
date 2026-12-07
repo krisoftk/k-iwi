@@ -23,42 +23,46 @@
 						<tr>
 							<td><label for="type"><?php echo $text_type; ?></label></td>
 							<td>
-								<input type="text" name="type" value="<?php echo $type; ?>" />
+								<input type="text" name="type" value="<?php echo esc($type); ?>" />
 								<?php if ($error_type): ?><span class="error"><?php echo $error_type; ?></span><?php endif; ?>
 							</td>
 						</tr>
 						<tr>
 							<td><label for="name"><?php echo $text_name; ?></label></td>
 							<td>
-								<input type="text" name="name" value="<?php echo $name; ?>" />
+								<input type="text" name="name" value="<?php echo esc($name); ?>" />
 								<?php if ($error_name_database): ?><span class="error"><?php echo $error_name_database; ?></span><?php endif; ?>
 							</td>
 						</tr>
 						<tr>
 							<td><label for="ip"><?php echo $text_ip; ?></label></td>
 							<td>
-								<input type="text" name="ip" value="<?php echo $ip; ?>" />
+								<input type="text" name="ip" value="<?php echo esc($ip); ?>" />
 								<?php if ($error_ip): ?><span class="error"><?php echo $error_ip; ?></span><?php endif; ?>
 							</td>
 						</tr>
 						<tr>
 							<td><label for="port"><?php echo $text_port; ?></label></td>
-							<td><input type="text" name="port" value="<?php echo $port; ?>" /></td>
+							<td><input type="text" name="port" value="<?php echo esc($port); ?>" /></td>
 						</tr>
 						<tr>
 							<td><label for="username"><?php echo $text_username; ?></label></td>
 							<td>
-								<input type="text" name="username" value="<?php echo $username; ?>" />
+								<input type="text" name="username" value="<?php echo esc($username); ?>" />
 								<?php if ($error_username): ?><span class="error"><?php echo $error_username; ?></span><?php endif; ?>
 							</td>
 						</tr>
 						<tr>
 							<td><label for="password"><?php echo $text_password; ?></label></td>
-							<td><input type="text" name="password" value="<?php echo $password; ?>" /></td>
+							<td>
+								<input type="text" name="password" value="<?php echo esc($password); ?>" size="40" />
+								<?php if ($error_password): ?><span class="error"><?php echo $error_password; ?></span><?php endif; ?>
+								<p class="muted"><?php echo $help_password; ?></p>
+							</td>
 						</tr>
 						<tr>
 							<td><label for="module_id"><?php echo $text_module_id; ?></label></td>
-							<td><input type="text" name="module_id" value="<?php echo $module_id; ?>" /></td>
+							<td><input type="text" name="module_id" value="<?php echo esc($module_id); ?>" /></td>
 						</tr>
 						<tr>
 							<td colspan="2"><a class="button" onclick="$('#form_database').submit();"><?php echo $button_insert; ?></a></td>
@@ -72,7 +76,7 @@
 						<tr>
 							<td><label for="name"><?php echo $text_name; ?></label></td>
 							<td>
-								<input type="text" name="name" value="<?php echo $name; ?>" />
+								<input type="text" name="name" value="<?php echo esc($name); ?>" />
 								<?php if ($error_name_table): ?><span class="error"><?php echo $error_name_table; ?></span><?php endif; ?>
 							</td>
 						</tr>
