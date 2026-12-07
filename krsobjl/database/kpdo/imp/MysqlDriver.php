@@ -306,6 +306,12 @@ class MysqlDriver implements iDriverDB {
 					$index_group .= $field[0]."_";
 				}
 			}
+
+			// DEFAULT, if the field gives one (see KPDO::defaultClause())
+			$link = $this->link;
+			$query .= KPDO::defaultClause($field, function ($text) use ($link) {
+				return "'" . $link->real_escape_string($text) . "'";
+			});
 			
 			$query .= ",";
 		}

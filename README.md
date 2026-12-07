@@ -65,6 +65,12 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
     (`logs/scheduler.lock`), over HTTP too.
   - The "page not found" answers with HTTP 404 (still 200 to KAJAX calls,
     like "forbidden").
+  - Default values of the columns in `createTable()` (also from the module
+    installers): a 4th element of the column, e.g.
+    `array('STATE', array(KPDO::TYPE_VARCHAR, 20), KPDO::NOT_NULL, 'new')`;
+    `null`, numbers, text and `'CURRENT_TIMESTAMP'` (TIMESTAMP and
+    DATETIME). A default the column can't have is refused, the table isn't
+    created.
   - IP access per user (Admin > Users > IP access): a user can be limited
     to some IP addresses and networks, IPv4 or IPv6, for the login, the
     session and their API keys (see [Security](#security)). Users without

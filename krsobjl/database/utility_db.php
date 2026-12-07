@@ -205,7 +205,9 @@ class UtilityDB
 	// Creates a framework table if it's missing, registering it in krs_tables
 	// and krs_fields like the installer does: needed by installations made
 	// before the table existed. $fields: array(NAME, KPDO type, type parameter
-	// or null, KPDO attributes). Returns true if it created the table.
+	// or null, KPDO attributes[, default]); the default (see
+	// KPDO::defaultClause()) only goes into the table, krs_fields has no place
+	// for it. Returns true if it created the table.
 	static function ensureTable($db, $name, $fields) {
 		$definition = UtilityDB::registerTable($db, $name, $fields);
 
@@ -257,7 +259,13 @@ class UtilityDB
 			$stmt->bindParam(":table_id", $table_id, KPDO::TYPE_INTEGER);
 			$stmt->execute();
 
-			$definition[] = array($field_name, array($type['NAME'], $type['PARAM']), $attribute);
+			$column = array($field_name, array($type['NAME'], $type['PARAM']), $attribute);
+
+			if (array_key_exists(4, $field)) {
+				$column[] = $field[4];
+			}
+
+			$definition[] = $column;
 		}
 
 		return $definition;

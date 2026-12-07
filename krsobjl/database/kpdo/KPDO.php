@@ -77,9 +77,82 @@ class KPDO implements iKPDO {
 		$this->driver->setDriverOption($driver_option);
 	}
 	
+	/**
+	 * Creates a table. $fields: one array per column,
+	 *
+	 *   array(name, array(KPDO type, length[, scale]), attributes[, default])
+	 *
+	 * attributes: KPDO::NOT_NULL | PRIMARY_KEY | UNIQUE | INDEX | AUTO_INCREMENT;
+	 * default: see defaultClause() (no 4th element = no DEFAULT).
+	 */
 	public function createTable($name, $fields, $drop = FALSE, $driver_options = array()) {
 		$this->driver->createTable($name, $fields, $drop, $driver_options);
 	} 
+
+	/**
+	 * The DEFAULT clause of a column of createTable(), '' when the field gives
+	 * no default (no 4th element). The default is a PHP value:
+	 *
+	 * - null: DEFAULT NULL, only for a column that can be null;
+	 * - for the numeric types (and BOOLEAN) a number, a numeric string or a
+	 *   bool, written as a number;
+	 * - 'CURRENT_TIMESTAMP' for TIMESTAMP and DATETIME columns: the time of
+	 *   the insert;
+	 * - anything else: text, made into an SQL string by the driver's $quote.
+	 *
+	 * Ignored on an auto-increment column (the database fills it). A default
+	 * the column can't have throws KPDOException: the table isn't created
+	 * with a different one.
+	 */
+	public static function defaultClause($field, $quote) {
+		if (!is_array($field) || !array_key_exists(3, $field)) {
+			return '';
+		}
+
+		$name = (string) $field[0];
+		$type = is_array($field[1]) ? $field[1][0] : $field[1];
+		$attributes = isset($field[2]) ? (int) $field[2] : 0;
+		$value = $field[3];
+
+		if (($attributes & self::AUTO_INCREMENT) == self::AUTO_INCREMENT) {
+			return '';
+		}
+
+		if ($value === null) {
+			if (($attributes & self::NOT_NULL) == self::NOT_NULL) {
+				throw new KPDOException("Default NULL for the NOT NULL column $name");
+			}
+
+			return ' DEFAULT NULL ';
+		}
+
+		if (!is_scalar($value)) {
+			throw new KPDOException("Default of $name: not a scalar value");
+		}
+
+		$numeric = array(self::TYPE_SMALLINT, self::TYPE_INTEGER, self::TYPE_BIGINT, self::TYPE_DECIMAL, self::TYPE_DOUBLE, self::TYPE_FLOAT, self::TYPE_REAL, self::TYPE_BOOLEAN);
+
+		if (in_array($type, $numeric, true)) {
+			if (is_bool($value)) {
+				return ' DEFAULT ' . ($value ? '1' : '0') . ' ';
+			}
+
+			$number = trim((string) $value);
+
+			// as written in SQL: nothing but a number gets into the statement
+			if (!preg_match('/^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?$/', $number)) {
+				throw new KPDOException("Default of $name: not a number: $number");
+			}
+
+			return ' DEFAULT ' . $number . ' ';
+		}
+
+		if (($type === self::TYPE_TIMESTAMP || $type === self::TYPE_DATETIME) && strtoupper(trim((string) $value)) === 'CURRENT_TIMESTAMP') {
+			return ' DEFAULT CURRENT_TIMESTAMP ';
+		}
+
+		return ' DEFAULT ' . call_user_func($quote, is_bool($value) ? ($value ? '1' : '0') : (string) $value) . ' ';
+	}
 	
 	public function createSchema($schema, $drop = FALSE) {
 		$this->driver->createSchema($schema, $drop);

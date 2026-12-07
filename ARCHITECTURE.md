@@ -139,6 +139,10 @@ The standard layout, which the generator also produces:
   `UtilityDB::getDBfromTable('krs_x' [, module])` returns the KPDO connection that owns that table.
   Framework code always gets its connection this way, never assuming the main `$db`.
   `UtilityDB::getDBfromModule()` and `UtilityDB::ensureTable()` (create-if-missing) also exist.
+- `createTable()` columns: `array(name, array(type, len[, scale]), attributes[, default])`; the default (2.0) goes
+  through `KPDO::defaultClause()` (shared by both drivers: NULL only if nullable, numbers validated, text quoted by
+  the driver, `CURRENT_TIMESTAMP` for TIMESTAMP/DATETIME, ignored on auto-increment; bad default → KPDOException).
+  `ensureTable()`/`registerTable()` take it as a 5th element; krs_fields doesn't store defaults.
 - `database.sql_mode` in config is applied to every MySQL connection (`KPDO::setSqlMode`).
 - **Schema** (`krsobjl/database/schema/`): `$this->schema->table($name [, $module])` → `TableSchema`
   (module, `getConnection()`, `getFields()`, `getField()` case-insensitive, `getPrimaryKey()`,

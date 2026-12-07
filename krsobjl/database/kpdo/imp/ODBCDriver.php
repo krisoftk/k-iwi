@@ -218,6 +218,12 @@ class ODBCDriver implements iDriverDB {
 					$uq_group .= $field[0]."_";
 				}
 			}
+
+			// DEFAULT, if the field gives one (see KPDO::defaultClause()):
+			// standard SQL strings, quotes doubled
+			$query .= KPDO::defaultClause($field, function ($text) {
+				return "'" . str_replace("'", "''", $text) . "'";
+			});
 			
 			$query .= ",";
 		}
