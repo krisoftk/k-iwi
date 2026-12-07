@@ -71,6 +71,9 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
     `null`, numbers, text and `'CURRENT_TIMESTAMP'` (TIMESTAMP and
     DATETIME). A default the column can't have is refused, the table isn't
     created.
+  - Output compression (`setting.compression`): never on a response that
+    already has a `Content-Encoding`, `Vary: Accept-Encoding` for caches,
+    `q=0` respected; a page whose whole content is `0` is sent too.
   - IP access per user (Admin > Users > IP access): a user can be limited
     to some IP addresses and networks, IPv4 or IPv6, for the login, the
     session and their API keys (see [Security](#security)). Users without

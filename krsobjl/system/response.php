@@ -25,38 +25,92 @@ class Response {
 		$this->output = $output;
 	}
 
-	private function acceptsEncoding($encoding) {
-		return isset($_SERVER['HTTP_ACCEPT_ENCODING']) && (strpos($_SERVER['HTTP_ACCEPT_ENCODING'], $encoding) !== false);
+	// The encoding to use from the client's Accept-Encoding, null for none:
+	// gzip first (x-gzip is the same thing under the name of old browsers);
+	// one refused with q=0 doesn't count.
+	private function clientEncoding() {
+		$accepted = array();
+		$header = isset($_SERVER['HTTP_ACCEPT_ENCODING']) ? (string) $_SERVER['HTTP_ACCEPT_ENCODING'] : '';
+
+		foreach (explode(',', $header) as $item) {
+			$parts = explode(';', $item);
+			$name = strtolower(trim($parts[0]));
+			$quality = 1.0;
+
+			foreach (array_slice($parts, 1) as $param) {
+				$param = explode('=', $param, 2);
+
+				if (strtolower(trim($param[0])) === 'q' && isset($param[1])) {
+					$quality = (float) trim($param[1]);
+				}
+			}
+
+			if ($name !== '' && $quality > 0) {
+				$accepted[$name] = true;
+			}
+		}
+
+		foreach (array('gzip', 'x-gzip') as $encoding) {
+			if (isset($accepted[$encoding])) {
+				return $encoding;
+			}
+		}
+
+		return null;
+	}
+
+	// a Content-Encoding set already (by a controller here, or with header()
+	// directly): the body is encoded already, compressing it again would
+	// make it unreadable
+	private function hasContentEncoding() {
+		foreach (array_merge($this->headers, headers_list()) as $header) {
+			if (stripos(ltrim($header), 'content-encoding:') === 0) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	private function compress($data, $level) {
-		if ($this->acceptsEncoding('x-gzip')) {
-			$encoding = 'x-gzip';
-		} elseif ($this->acceptsEncoding('gzip')) {
-			$encoding = 'gzip';
-		} else {
+		$level = min(9, max(1, (int) $level));
+
+		if (!extension_loaded('zlib') || ini_get('zlib.output_compression') || $this->hasContentEncoding()) {
 			return $data;
 		}
 
-		if (!extension_loaded('zlib') || ini_get('zlib.output_compression')) {
+		if (headers_sent() || connection_status() !== CONNECTION_NORMAL) {
 			return $data;
 		}
 
-		if (headers_sent() || connection_status()) {
+		// the body depends on the client's Accept-Encoding: caches and proxies
+		// must keep the two versions apart
+		$this->addHeader('Vary: Accept-Encoding');
+
+		$encoding = $this->clientEncoding();
+
+		if ($encoding === null) {
+			return $data;
+		}
+
+		$compressed = gzencode($data, $level);
+
+		if ($compressed === false) {
 			return $data;
 		}
 
 		$this->addHeader('Content-Encoding: ' . $encoding);
 
-		return gzencode($data, (int) $level);
+		return $compressed;
 	}
 
 	public function output() {
-		if (!$this->output) {
+		// a page that is only "0" is output too
+		if ($this->output === null || $this->output === '') {
 			return;
 		}
 
-		$body = $this->compressionLevel ? $this->compress($this->output, $this->compressionLevel) : $this->output;
+		$body = ((int) $this->compressionLevel > 0) ? $this->compress((string) $this->output, $this->compressionLevel) : (string) $this->output;
 
 		if (!headers_sent()) {
 			foreach ($this->headers as $header) {

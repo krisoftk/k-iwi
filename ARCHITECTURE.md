@@ -143,6 +143,8 @@ The standard layout, which the generator also produces:
   through `KPDO::defaultClause()` (shared by both drivers: NULL only if nullable, numbers validated, text quoted by
   the driver, `CURRENT_TIMESTAMP` for TIMESTAMP/DATETIME, ignored on auto-increment; bad default → KPDOException).
   `ensureTable()`/`registerTable()` take it as a 5th element; krs_fields doesn't store defaults.
+- `Response` compression: skipped if a `Content-Encoding` is already set (own headers or `headers_list()`), adds
+  `Vary: Accept-Encoding`, gzip preferred over x-gzip, `q=0` honoured, level clamped 1-9.
 - `database.sql_mode` in config is applied to every MySQL connection (`KPDO::setSqlMode`).
 - **Schema** (`krsobjl/database/schema/`): `$this->schema->table($name [, $module])` → `TableSchema`
   (module, `getConnection()`, `getFields()`, `getField()` case-insensitive, `getPrimaryKey()`,
