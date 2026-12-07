@@ -20,4 +20,11 @@ require_once 'kpdo/imp/ODBCStatement.php';
 require_once 'schema/FieldSchema.php';
 require_once 'schema/TableSchema.php';
 require_once 'schema/SchemaRepository.php';
+
+/*
+ * ORM (rows of the registered tables, on top of the schema)
+ */
+require_once 'orm/OrmException.php';
+require_once 'orm/OrmTable.php';
+require_once 'orm/Orm.php';
 ?>

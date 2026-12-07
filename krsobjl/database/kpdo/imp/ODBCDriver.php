@@ -272,5 +272,10 @@ class ODBCDriver implements iDriverDB {
 	public function describeTable($name) {
 		/* TODO */
 	}
+
+	// SQL standard double quotes (case-sensitive on most databases)
+	public function quoteIdentifier($name) {
+		return '"' . str_replace('"', '""', (string) $name) . '"';
+	}
 }
 ?>

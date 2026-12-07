@@ -53,6 +53,10 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
     `validate()`, read-only tables and connections. New nullable columns of
     `krs_fields`, `krs_tables` and `krs_databases`, added by
     `tools/upgrade.php` (see [Upgrading](#from-1x-to-20)).
+  - `$this->orm`: reads and writes the rows of the registered tables without
+    writing SQL (`find`, `findBy`, `count`, `insert`, `update`, `delete`,
+    `parent`); names checked against the table, values bound, rows validated
+    before they're written (see [Rows of the tables](#rows-of-the-tables-orm)).
   - `tools/cli.php`: runs a route of the user side from the command line, as
     a user and with that user's permissions (see
     [Command line](#command-line)).
@@ -435,6 +439,45 @@ table doesn't have is an error too (`unknown`). `getReferences()` lists the
 columns that refer to another table, `$this->schema->referencesTo('krs_users')`
 the columns that refer to a table; `isReadOnly()` tells whether the table
 or its connection is marked `IS_READ_ONLY`.
+
+### Rows of the tables (ORM)
+
+`$this->orm`, in controllers and models, reads and writes the rows of the
+registered tables without SQL. Rows are plain arrays, as everywhere else:
+
+```php
+$orders = $this->orm->table('orders');
+
+$order = $orders->find($id);                                 // null if not there
+$open  = $orders->findBy(array('STATUS' => 'open', 'TOTAL >=' => 100), 'DATE DESC', 20, 40);
+$n     = $orders->count(array('USER_ID' => $user_id));
+$user  = $orders->parent($order, 'USER_ID');                 // the krs_users row (metadata REF_TABLE)
+
+try {
+	$id = $orders->insert(array('USER_ID' => $user_id, 'TOTAL' => '99.90'));   // the new ID
+	$orders->update($id, array('STATUS' => 'paid'));                          // rows changed
+	$orders->delete($id);                                                     // rows deleted
+} catch (OrmValidationException $e) {
+	$errors = $e->getErrors();     // column => array('rule' => ..., 'param' => ...)
+}
+```
+
+Conditions are column => value, all of them must hold: `null` is `IS NULL`,
+a list is `IN`, and an operator can follow the name (`'TOTAL >='`, `'NAME
+LIKE'`, `'ID NOT IN'`, `'NOTE <>' => null`). A key is the value of the
+primary key, or column => value when it has more columns.
+
+- Every table and column name is checked against the table before it goes
+  into SQL, and every value is bound: a name, operator or order that isn't
+  allowed throws `OrmException`. A non-numeric value compared with `=` to a
+  numeric column (an ID from the URL) just finds nothing.
+- Every row is validated (`validate()`, see above) before `insert()` and
+  `update()`; tables marked read-only can't be written.
+- Each table is read and written on its own connection (`krs_databases`).
+- It doesn't check permissions: the controller does (see
+  [Permissions in your own modules](#permissions-in-your-own-modules)).
+- The values are written as given: those of `$this->request` are escaped
+  for HTML (see [Printing data](#printing-data)).
 
 ## ZIP, spreadsheets and PDF
 

@@ -379,5 +379,9 @@ class MysqlDriver implements iDriverDB {
 		
 		return $fields;
 	}
+
+	public function quoteIdentifier($name) {
+		return '`' . str_replace('`', '``', (string) $name) . '`';
+	}
 }
 ?>

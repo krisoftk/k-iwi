@@ -96,4 +96,8 @@ class KPDO implements iKPDO {
 	public function describeTable($name) {
 		return $this->driver->describeTable($name);
 	}
+
+	public function quoteIdentifier($name) {
+		return $this->driver->quoteIdentifier($name);
+	}
 }

@@ -115,4 +115,7 @@ interface iDriverDB {
 	public function selectSchema($schema);
 	public function deleteTable($name);
 	public function describeTable($name);
+
+	// a table or column name, quoted for this database (reserved words, case)
+	public function quoteIdentifier($name);
 }

@@ -155,6 +155,16 @@ The standard layout, which the generator also produces:
   `SchemaRepository::setFieldMetadata()` (checks everything, creates a TYPE_ID 0 krs_fields row for imported tables;
   writes via `UtilityDB::setFieldMetadata`) and `referencesTo()`. Framework FKs: `UtilityDB::frameworkReferences()`,
   applied by `applyFrameworkReferences()` only where REF_TABLE is empty. String length via `iconv_strlen` (no mbstring).
+- **ORM (2.0, phase 3)** (`krsobjl/database/orm/`): registry `orm` (after `schema`). `$this->orm->table($n [, $module])`
+  → `OrmTable`: `find($key)`, `exists`, `findOne/findBy($where, $order, $limit, $offset)`, `findAll`, `count`,
+  `insert` (returns key: auto-inc id / given PK / array for composite / null), `update($key,$row)` and `delete($key)`
+  (rowCount), `parent($row,$col)` via REF_TABLE. Rows = assoc arrays. `$where`: `'COL [op]' => value` (ops whitelist;
+  null → IS [NOT] NULL; array → IN; empty IN → 1=0); identifiers validated against the schema and quoted with
+  `KPDO::quoteIdentifier()` (new in drivers: MySQL backticks, ODBC double quotes); table via `t:` (plain names only);
+  values bound (numeric columns as numbers, everything else as escaped strings, null inlined as NULL); non-numeric
+  value `=` numeric column → no match. Writes validated (`OrmValidationException::getErrors()`) and refused on
+  read-only tables (`OrmException`). No permission checks, no transaction helper (use the
+  connection's `beginTransaction()`/`commit()`/`rollBack()`).
 
 ### Core tables (`krs_*`, created by `krsobjm/install/controller/step_1.php`)
 
