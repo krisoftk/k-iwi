@@ -1,0 +1,11 @@
+// the primary key of the row, from the form's hidden fields: a value that
+// isn't text (an array from a forged request) matches no row
+private function key{Table}($data) {
+	$key = array();
+
+	foreach (array({key_fields}) as $name) {
+		$key[$name] = isset($data[$name]) && is_scalar($data[$name]) ? (string) $data[$name] : '';
+	}
+
+	return $key;
+}

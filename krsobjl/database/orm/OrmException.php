@@ -34,5 +34,34 @@ class OrmValidationException extends OrmException {
 	public function getErrors() {
 		return $this->errors;
 	}
+
+	/**
+	 * column => the error as a message for the user, from the strings
+	 * error_rule_<rule> of $language (the site's main language file has
+	 * them): "%s" takes the parameters of the rule, in
+	 * order; the values of 'in' as a single list.
+	 */
+	public function getMessages($language) {
+		$messages = array();
+
+		foreach ($this->errors as $column => $error) {
+			$param = $error['param'];
+
+			if ($error['rule'] === 'in') {
+				$param = implode(', ', (array) $param);
+			}
+
+			$params = $param === null ? array() : array_values((array) $param);
+			$text = $language->get('error_rule_' . $error['rule']);
+
+			// a text with a different number of "%s" (an old translation)
+			// is shown as it is rather than throwing ValueError
+			$messages[$column] = substr_count($text, '%s') === count($params) && strpos(str_replace('%s', '', $text), '%') === false
+				? vsprintf($text, $params)
+				: $text;
+		}
+
+		return $messages;
+	}
 }
 ?>

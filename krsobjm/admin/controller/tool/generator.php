@@ -2,6 +2,9 @@
 class ControllerAdminToolGenerator extends Controller {
 	private $error = array();
 
+	// the form checked against the schema (see validateForm())
+	private $normalized;
+
 	public function index() {
 		$this->load->language('admin/tool/generator');
 
@@ -36,7 +39,7 @@ class ControllerAdminToolGenerator extends Controller {
 		$this->load->model('admin/tool/generator');
 
 		if (($this->request->server['REQUEST_METHOD'] === 'POST') && $this->validateForm()) {
-			$this->model_admin_tool_generator->generator($this->request->post);
+			$this->model_admin_tool_generator->generator($this->normalized);
 
 			$this->session->data['success'] = sprintf($this->language->get('text_success'), $this->request->post['module']);
 
@@ -80,7 +83,7 @@ class ControllerAdminToolGenerator extends Controller {
 		$this->data['action_fields']    = $this->url->link('admin/tool/generator/fields', 'token=' . $this->session->data['token']);
 		$this->data['action_generator'] = $this->url->link('admin/tool/generator/generator', 'token=' . $this->session->data['token']);
 
-		foreach (array('database_id', 'table_id', 'module', 'fields', 'fields_key', 'fields_insert', 'fields_search') as $field) {
+		foreach (array('database_id', 'table_id', 'module', 'fields', 'fields_key', 'fields_insert', 'fields_search', 'relationship') as $field) {
 			$this->data['error_' . $field] = isset($this->error[$field]) ? $this->error[$field] : '';
 		}
 
@@ -198,6 +201,15 @@ class ControllerAdminToolGenerator extends Controller {
 
 		if (isset($this->request->post['delete_check']) && !$this->anyFieldHas('key_check')) {
 			$this->error['fields_key'] = $this->language->get('error_fields_key_delete');
+		}
+
+		// the columns, the key and the relationships against the schema of the tables
+		if (empty($this->error)) {
+			$this->normalized = $this->model_admin_tool_generator->normalize($this->request->post, $error);
+
+			if ($error) {
+				$this->error[$error[0]] = isset($error[2]) ? sprintf($this->language->get($error[1]), $error[2]) : $this->language->get($error[1]);
+			}
 		}
 
 		return empty($this->error);

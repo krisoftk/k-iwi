@@ -4,16 +4,20 @@ public function insert() {
 	if (isset($this->request->post['submit']) && $this->validateForm()) {
 		$this->load->model('{module}/{table}');
 
-		$this->model_{module}_{table}->add{Table}($this->request->post);
+		try {
+			$this->model_{module}_{table}->add{Table}($this->request->post);
+			
+			$this->session->data['success'] = $this->language->get('success_insert');
 		
-		$this->session->data['success'] = $this->language->get('success_insert');
-	
-		$url = '';
-		{url_filters}
+			$url = '';
+			{url_filters}
 
-		{url_page}
-		
-		$this->redirect($this->url->link('{module}/{table}', $url, 'SSL'));
+			{url_page}
+			
+			$this->redirect($this->url->link('{module}/{table}', $url, 'SSL'));
+		} catch (OrmValidationException $e) {
+			$this->fieldErrors($e);
+		}
 	}
 	
 	$this->getForm();
@@ -25,16 +29,23 @@ public function update() {
 	$this->load->model('{module}/{table}');
 	
 	if (isset($this->request->post['submit']) && $this->validateForm()) {
-		$this->model_{module}_{table}->update{Table}($this->request->post);
+		try {
+			if ($this->model_{module}_{table}->update{Table}($this->request->post) === false) {
+				// the row isn't there: deleted in the meantime, or a key that matches none
+				$this->error['warning'] = $this->language->get('error_not_found');
+			} else {
+				$this->session->data['success'] = $this->language->get('success_update');
+				
+				$url = '';
+				{url_filters}
+				
+				{url_page}
 			
-		$this->session->data['success'] = $this->language->get('success_update');
-		
-		$url = '';
-		{url_filters}
-		
-		{url_page}
-	
-		$this->redirect($this->url->link('{module}/{table}', $url, 'SSL'));
+				$this->redirect($this->url->link('{module}/{table}', $url, 'SSL'));
+			}
+		} catch (OrmValidationException $e) {
+			$this->fieldErrors($e);
+		}
 	}
 	
 	$this->getForm();
@@ -69,6 +80,9 @@ private function getForm() {
 	} else {
 		$this->data['error_warning'] = '';
 	}
+
+	// column => message, under each field of the form
+	$this->data['error_fields'] = isset($this->error['fields']) ? $this->error['fields'] : array();
 		
 	{check_field_insert}
 	
@@ -93,10 +107,18 @@ private function getForm() {
 	$this->response->setOutput($this->render());
 }
 
+// checks of your own before writing (the values are checked against the
+// schema of the table when they're written: see fieldErrors())
 private function validateForm() {
 	if (!$this->error) {
 		return true;
 	} else {
 		return false;
 	}
+}
+
+// the values the schema of the table refused, with their messages
+private function fieldErrors(OrmValidationException $e) {
+	$this->error['warning'] = $this->language->get('error_form');
+	$this->error['fields'] = $e->getMessages($this->language);
 }

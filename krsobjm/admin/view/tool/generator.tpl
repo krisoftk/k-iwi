@@ -307,6 +307,9 @@
 		    	</div>
 		    	<div id="tab-relationship" class="vtabs-content">
 		    		<p><?php echo $text_relationship_description; ?></p>
+		    		<?php if ($error_relationship) { ?>
+		    			<span class="error"><?php echo $error_relationship; ?></span>
+		    		<?php } ?>
 		    		<table id="fields_relationship">
 		    			<?php $count_relationships = 0; ?>
 		    			<?php if (isset($relationships)) { ?>
@@ -393,10 +396,12 @@
 				$('#fields_relationship').empty();
 				
 				$.each(json, function() {
+					// ticked from the schema: every column shown, the primary key
+					// as the key, the columns the database doesn't fill written
 					$('#fields tbody').append(
 						'<tr>' +
-						'<td><input type="checkbox" name="fields[' + this.field + '][check]" /></td>' +
-						'<td><input type="checkbox" name="fields[' + this.field + '][key_check]" /></td>' +
+						'<td><input type="checkbox" name="fields[' + this.field + '][check]" checked="checked" /></td>' +
+						'<td><input type="checkbox" name="fields[' + this.field + '][key_check]"' + (this.primary ? ' checked="checked"' : '') + ' /></td>' +
 						'<td>' + 
 							this.field +
 							'<input type="hidden" name="fields[' + this.field + '][field]" value="' + this.field + '" />' + 
@@ -426,7 +431,7 @@
 
 					$('#fields_insert tbody').append(
 						'<tr>' +
-						'<td><input type="checkbox" name="fields[' + this.field + '][field_insert_check]" /></td>' +
+						'<td><input type="checkbox" name="fields[' + this.field + '][field_insert_check]"' + (this.auto ? '' : ' checked="checked"') + ' /></td>' +
 						'<td>' + 
 							this.field +
 						'</td>' + 

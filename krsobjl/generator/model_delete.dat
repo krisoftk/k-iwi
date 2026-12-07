@@ -1,8 +1,4 @@
-public function delete{Table}($data) {	
-	$db = UtilityDB::getDBfromTable('{table}');
-	$stmt = $db->prepare('DELETE FROM t:table
-	WHERE {where}');
-	$stmt->bindTable("table", "{table}");
-	{bind_key}
-	$stmt->execute();
+// the number of rows deleted (0 if the row wasn't there)
+public function delete{Table}($data) {
+	return $this->orm->table('{table}')->delete($this->key{Table}($data));
 }

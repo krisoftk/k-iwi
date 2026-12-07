@@ -24,6 +24,7 @@ protected function getList() {
 	{action_update}
 	{action_delete}
 	{action_search}
+	{action_autocomplete}
 
 	{limit}
 	

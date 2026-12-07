@@ -1,39 +1,49 @@
+// the row with the key of the form (its hidden fields), null if there's none
 public function get{Table}($data) {
-	$db = UtilityDB::getDBfromTable('{table}');
-	$stmt = $db->prepare('SELECT * FROM t:table WHERE {where}');
-	$stmt->bindTable("table", "{table}");
-	{bind_key}
-	$stmt->execute();
+	return $this->orm->table('{table}')->find($this->key{Table}($data));
+}
 
-	${table} = array();
+// OrmValidationException if a value doesn't fit the column
+public function add{Table}($data) {
+	return $this->orm->table('{table}')->insert($this->row{Table}($data));
+}
 
-	while ($row = $stmt->fetch()) {
-		foreach($row as $key => $value ) {
-			${table}[$key] = $value;
-		}
+// OrmValidationException if a value doesn't fit the column; false if the
+// row isn't there (the number of rows changed otherwise: 0 when the values
+// were the same already)
+public function update{Table}($data) {
+	$table = $this->orm->table('{table}');
+	$key = $this->key{Table}($data);
+
+	if (!$table->exists($key)) {
+		return false;
 	}
 
-	return ${table};
+	return $table->update($key, $this->row{Table}($data));
 }
 
-public function add{Table}($data) {
-	$db = UtilityDB::getDBfromTable('{table}');
-	$stmt = $db->prepare('INSERT INTO t:table ({field_insert}) 
-	VALUES 
-	({field_insert_value})');
-	$stmt->bindTable("table", "{table}");
-	{bind_insert}
-	$stmt->execute();
-}
+// the columns the form writes. An empty field is left out for the
+// auto-increment column (the database fills it), and is NULL for a column
+// that can be NULL and isn't text and for one that needs a value (NOT NULL,
+// no default): there it's reported as required instead of saved empty.
+private function row{Table}($data) {
+	$schema = $this->orm->table('{table}')->getSchema();
+	$row = array();
 
-public function update{Table}($data) {
-	$db = UtilityDB::getDBfromTable('{table}');
-	$stmt = $db->prepare('UPDATE t:table
-	SET 
-		{field_update}
-	WHERE {where}');
-	$stmt->bindTable("table", "{table}");
-	{bind_key}
-	{bind_insert}
-	$stmt->execute();
+	foreach (array({insert_fields}) as $name) {
+		$field = $schema->getField($name);
+		$value = isset($data[$name]) ? $data[$name] : '';
+
+		if ($value === '' && $field->isAutoIncrement()) {
+			continue;
+		}
+
+		if ($value === '' && (($field->isNullable() && !$field->isText()) || $field->isRequired())) {
+			$value = null;
+		}
+
+		$row[$name] = $value;
+	}
+
+	return $row;
 }

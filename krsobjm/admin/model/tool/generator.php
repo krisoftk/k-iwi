@@ -31,18 +31,57 @@ class ModelAdminToolGenerator extends Model {
 		return $tables;
 	}
 	
+	// The columns of the table as the schema describes them (also when its
+	// database can't be described: from krs_fields), in the form the page
+	// shows them; 'primary' and 'auto' let it tick the key and the fields to
+	// write on its own.
 	public function getDescribeTable($table_id) {
 		$fields = array();
-		
-		$table = $this->getTable($table_id);
-		if ($table) {
-			$table_name = $table['NAME'];
-			
-			$db = UtilityDB::getDBfromTable($table_name);
-			$fields = $db->describeTable($table_name);
+
+		$schema = $this->getTableSchema($table_id);
+
+		if (!$schema) {
+			return $fields;
 		}
-		
+
+		foreach ($schema->getFields() as $field) {
+			if ($field->isPrimaryKey()) {
+				$key = 'PRI';
+			} elseif ($field->isUnique()) {
+				$key = 'UNI';
+			} elseif ($field->isIndex()) {
+				$key = 'MUL';
+			} else {
+				$key = '';
+			}
+
+			$fields[] = array(
+				'field'         => $field->getName(),
+				'type'          => $field->getDbType(),
+				'is_null'       => $field->isNullable() ? 'YES' : 'NO',
+				'key'           => $key,
+				'default_value' => $field->getDefault() === null ? '' : (string) $field->getDefault(),
+				'extra'         => $field->isAutoIncrement() ? 'auto_increment' : '',
+				'primary'       => $field->isPrimaryKey(),
+				'auto'          => $field->isAutoIncrement(),
+			);
+		}
+
 		return $fields;
+	}
+
+	// the TableSchema of the krs_tables row $table_id, null if there's none
+	// or its table can't be described
+	public function getTableSchema($table_id) {
+		$table = $this->getTable($table_id);
+
+		if (!$table || !$this->schema->hasTable($table['NAME'])) {
+			return null;
+		}
+
+		$schema = $this->schema->table($table['NAME']);
+
+		return $schema->getId() == $table['ID'] ? $schema : null;
 	}
 	
 	private function getTable($id) {
@@ -55,6 +94,110 @@ class ModelAdminToolGenerator extends Model {
 		return $stmt->fetch();
 	}
 	
+	/**
+	 * The form of the generator checked against the schema, with the names
+	 * of the columns as the table has them: they end up in the generated
+	 * code, so only real columns with plain names (letters, digits, _). On
+	 * an error returns null and sets $error to array(field of the form,
+	 * language key[, parameter]).
+	 */
+	public function normalize(array $data, &$error) {
+		$error = null;
+		$schema = $this->getTableSchema(isset($data['table_id']) ? $data['table_id'] : 0);
+
+		if (!$schema) {
+			$error = array('table_id', 'error_table_schema');
+			return null;
+		}
+
+		if (!$this->plainName($schema->getName())) {
+			$error = array('table_id', 'error_table_name');
+			return null;
+		}
+
+		$fields = array();
+
+		foreach (isset($data['fields']) && is_array($data['fields']) ? $data['fields'] : array() as $field) {
+			$column = is_array($field) && isset($field['field']) && is_string($field['field']) ? $schema->getField($field['field']) : null;
+
+			if (!$column || !$this->plainName($column->getName())) {
+				$error = array('fields', 'error_fields_unknown');
+				return null;
+			}
+
+			$fields[$column->getName()] = array('field' => $column->getName()) + array_intersect_key($field, array_flip(array('check', 'key_check', 'field_insert_check', 'field_search_check')));
+		}
+
+		$data['fields'] = $fields;
+
+		// update and delete go through the ORM, which finds a row by its
+		// primary key: the key of the form must be that one
+		if (!empty($data['insert_check']) || !empty($data['delete_check'])) {
+			$primary = array();
+
+			foreach ($schema->getPrimaryKey() as $field) {
+				$primary[] = $field->getName();
+			}
+
+			if (!$primary) {
+				$error = array('fields_key', 'error_no_primary_key');
+				return null;
+			}
+
+			$keys = $this->checkedFields($data, 'key_check');
+
+			sort($keys);
+			$sorted = $primary;
+			sort($sorted);
+
+			if ($keys !== $sorted) {
+				$error = array('fields_key', 'error_fields_key_primary', implode(', ', $primary));
+				return null;
+			}
+		}
+
+		$relationships = array();
+
+		foreach (isset($data['relationship']) && is_array($data['relationship']) ? $data['relationship'] : array() as $relationship) {
+			$foreign = is_array($relationship) && isset($relationship['foreignkey']) && is_string($relationship['foreignkey']) ? $schema->getField($relationship['foreignkey']) : null;
+			$target = is_array($relationship) && isset($relationship['table_id']) ? $this->getTableSchema($relationship['table_id']) : null;
+			$id = $target && isset($relationship['primarykey_id']) && is_string($relationship['primarykey_id']) ? $target->getField($relationship['primarykey_id']) : null;
+			$label = $target && isset($relationship['primarykey_label']) && is_string($relationship['primarykey_label']) ? $target->getField($relationship['primarykey_label']) : null;
+
+			if (!$foreign || !$id || !$label || !$this->plainName($target->getName()) || !$this->plainName($foreign->getName()) || !$this->plainName($id->getName()) || !$this->plainName($label->getName())) {
+				$error = array('relationship', 'error_relationship');
+				return null;
+			}
+
+			// one autocomplete per related table: autocomplete<Table>()
+			foreach ($relationships as $other) {
+				if (strcasecmp($other['table_name'], $target->getName()) === 0) {
+					$error = array('relationship', 'error_relationship');
+					return null;
+				}
+			}
+
+			$relationships[] = array(
+				'foreignkey'       => $foreign->getName(),
+				'table_name'       => $target->getName(),
+				'primarykey_id'    => $id->getName(),
+				'primarykey_label' => $label->getName(),
+			);
+		}
+
+		if ($relationships) {
+			$data['relationship'] = $relationships;
+		} else {
+			unset($data['relationship']);
+		}
+
+		return $data;
+	}
+
+	private function plainName($name) {
+		return (bool) preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $name);
+	}
+
 	public function generator($data) {
 		$table = $this->getTable($data['table_id']);
 		$module = $data['module'];
@@ -116,213 +259,71 @@ class ModelAdminToolGenerator extends Model {
 	}
 	
 	private function createModel($module, $table, $data) {
-		$model = fopen(DIR_MODULE . $module . '/model/' . strtolower($table['NAME']) . '.php', 'w');
-		
-		$file_model = file_get_contents(DIR_LIBRARY . 'generator/model_file.dat');
-		
-		// Model Part
-		$filters_query = '';
+		$Table = str_replace('_', '', ucfirst(strtolower($table['NAME'])));
+
+		$keys = $this->checkedFields($data, 'key_check');
+		$inserts = $this->checkedFields($data, 'field_insert_check');
+
+		// Search Part: the filters become ORM conditions ("starts with")
+		$filters = array();
 		if (!empty($data['search_check'])) {
-			foreach ($data['fields'] as $field) {
-				if (isset($field['field_search_check'])) {
-					
-					// "starts with" filter with a bound parameter, not concatenated;
-					// % and _ typed by the user are searched as they are, not as LIKE
-					// wildcards (backslash is the escape character of LIKE in MySQL)
-					$filters_query .= 'if (!empty($data[\'filter_' . $field['field'] . '\'])) {
-						$implode[] = "' . $field['field'] . ' LIKE :filter_' . $field['field'] . '";
-						$params[\'filter_' . $field['field'] . '\'] = addcslashes($data[\'filter_' . $field['field'] . '\'], \'%_\\\\\') . \'%\';
-					}';
-				}
+			foreach ($this->checkedFields($data, 'field_search_check') as $name) {
+				$filters[] = "if (isset(\$data['filter_$name']) && is_scalar(\$data['filter_$name']) && \$data['filter_$name'] !== '') {\n"
+					. "\t\t\$where['$name LIKE'] = addcslashes(\$data['filter_$name'], '%_\\\\') . '%';\n"
+					. "\t}";
 			}
 		}
-		
-		// Search Part
-		$search_model = file_get_contents(DIR_LIBRARY . 'generator/model_search.dat');
-			
-		$find = array(
-			'{Table}',
-			'{table}',
-			'{filters_query}'
-		);
-		
+		$filters_query = implode("\n\n\t", $filters);
+
 		$replace = array(
-			str_replace('_', '', ucfirst(strtolower($table['NAME']))),
-			$table['NAME'],
-			$filters_query
+			'{Module}'          => str_replace('_', '', ucfirst(strtolower($module))),
+			'{module}'          => strtolower($module),
+			'{Table}'           => $Table,
+			'{table}'           => $table['NAME'],
+			'{filters_query}'   => $filters_query,
+			// rows in the order of the key, so that the pages don't change between requests
+			'{order}'           => $keys ? var_export(implode(', ', $keys), true) : 'null',
+			'{insert_fields}'   => $this->phpList($inserts),
+			'{key_fields}'      => $this->phpList($keys),
 		);
-		
-		$search_model = str_replace($find, $replace, $search_model);
-		
-		// Insert/Update Part
-		$insert_model = '';
-		if ($data['insert_check']) {
-			
-			$insert_model = file_get_contents(DIR_LIBRARY . 'generator/model_insert.dat');
-			
-			$where = '';
-			$where_array = array();
-			foreach ($data['fields'] as $field) {
-				if (isset($field['key_check'])) {
-					$where_array[] = $field['field'] . "= :" . $field['field'];
-				}
+
+		// a method of the class: one tab more from its second line on (the
+		// placeholder in model_file.dat has the first one)
+		$part = function ($template) use ($replace) {
+			$text = str_replace("\r\n", "\n", strtr(file_get_contents(DIR_LIBRARY . 'generator/' . $template), $replace));
+
+			return str_replace("\n", "\r\n", preg_replace('/\n(?=[^\n])/', "\n\t", rtrim($text)));
+		};
+
+		$file_model = strtr(file_get_contents(DIR_LIBRARY . 'generator/model_file.dat'), $replace + array(
+			'{search_model}'     => $part('model_search.dat'),
+			'{insert_model}'     => !empty($data['insert_check']) ? $part('model_insert.dat') : '',
+			'{delete_model}'     => !empty($data['delete_check']) ? $part('model_delete.dat') : '',
+			'{pagination_model}' => !empty($data['pagination_check']) ? $part('model_pagination.dat') : '',
+			'{key_model}'        => (!empty($data['insert_check']) || !empty($data['delete_check'])) ? $part('model_key.dat') : '',
+		));
+
+		file_put_contents(DIR_MODULE . $module . '/model/' . strtolower($table['NAME']) . '.php', $file_model);
+	}
+
+	// the names of the fields with the box $flag ticked, in the order of the form
+	private function checkedFields($data, $flag) {
+		$names = array();
+
+		foreach ($data['fields'] as $field) {
+			if (!empty($field[$flag])) {
+				$names[] = $field['field'];
 			}
-			$where = implode(" AND ", $where_array);
-			
-			$bind_key = '';
-			foreach ($data['fields'] as $field) {
-				if (isset($field['key_check'])) {
-					$type = $this->getType($field['type']);
-					$bind_key .= '$stmt->bindParam("' . $field['field'] . '", $data[\'' . $field['field'] . '\'], ' . $type . ');' . "\n";
-				}
-			}
-			
-			$field_insert = '';
-			$field_insert_array = array();
-			foreach ($data['fields'] as $field) {
-				if (isset($field['field_insert_check'])) {
-				    $field_insert_array[] = '`'.$field['field'].'`';
-				}
-			}
-			$field_insert = implode(", ", $field_insert_array);
-			
-			$field_insert_value = '';
-			$field_insert_array = array();
-			foreach ($data['fields'] as $field) {
-				if (isset($field['field_insert_check'])) {
-					$field_insert_array[] = ':' . $field['field'];
-				}
-			}
-			$field_insert_value = implode(", ", $field_insert_array);
-			
-			$bind_insert = '';
-			foreach ($data['fields'] as $field) {
-				if (isset($field['field_insert_check'])) {
-					$type = $this->getType($field['type']);
-					$bind_insert .= '$stmt->bindParam("' . $field['field'] . '", $data[\'' . $field['field'] . '\'], ' . $type . ');' . "\n";
-				}
-			}
-			
-			$field_update = '';
-			$field_update_array = array();
-			foreach ($data['fields'] as $field) {
-				if (isset($field['field_insert_check'])) {
-					$field_update_array[] = $field['field'] . "= :" . $field['field'];
-				}
-			}
-			$field_update = implode(", ", $field_update_array);
-			
-			$find = array(
-				'{Table}',
-				'{table}',
-				'{where}',
-				'{bind_key}',
-				'{field_insert}',
-				'{field_insert_value}',
-				'{bind_insert}',
-				'{field_update}'
-			);
-				
-			$replace = array(
-				str_replace('_', '', ucfirst(strtolower($table['NAME']))),
-				$table['NAME'],
-				$where,
-				$bind_key,
-				$field_insert,
-				$field_insert_value,
-				$bind_insert,
-				$field_update
-			);
-			
-			$insert_model = str_replace($find, $replace, $insert_model);
 		}
-		
-		// Delete Part
-		$delete_model = '';
-		if ($data['delete_check']) {
-				
-			$delete_model = file_get_contents(DIR_LIBRARY . 'generator/model_delete.dat');
-			
-			$where = '';
-			$where_array = array();
-			foreach ($data['fields'] as $field) {
-				if (isset($field['key_check'])) {
-					$where_array[] = $field['field'] . "= :" . $field['field'];
-				}
-			}
-			$where = implode(" AND ", $where_array);
-				
-			$bind_key = '';
-			foreach ($data['fields'] as $field) {
-				if (isset($field['key_check'])) {
-					$type = $this->getType($field['type']);
-					$bind_key .= '$stmt->bindParam("' . $field['field'] . '", $data[\'' . $field['field'] . '\'], ' . $type . ');' . "\n";
-				}
-			}
-			
-			$find = array(
-				'{Table}',
-				'{table}',
-				'{where}',
-				'{bind_key}'
-			);
-			
-			$replace = array(
-				str_replace('_', '', ucfirst(strtolower($table['NAME']))),
-				$table['NAME'],
-				$where,
-				$bind_key
-			);
-			
-			$delete_model = str_replace($find, $replace, $delete_model);
-		}
-		
-		// Pagination Part
-		$pagination_model = '';
-		if (isset($data['pagination_check'])) {
-			$pagination_model = file_get_contents(DIR_LIBRARY . 'generator/model_pagination.dat');
-			
-			$find = array(
-				'{Table}',
-				'{table}',
-				'{filters_query}'
-			);
-		
-			$replace = array(
-				str_replace('_', '', ucfirst(strtolower($table['NAME']))),
-				$table['NAME'],
-				$filters_query
-			);
-		
-			$pagination_model = str_replace($find, $replace, $pagination_model);
-		}
-		
-		$find = array(
-			'{Module}',
-			'{module}',
-			'{Table}',
-			'{table}',
-			'{search_model}',
-			'{insert_model}',
-			'{delete_model}',
-			'{pagination_model}'
-		);
-			
-		$replace = array(
-			str_replace('_', '', ucfirst(strtolower($module))),
-			strtolower($module),
-			str_replace('_', '', ucfirst(strtolower($table['NAME']))),
-			$table['NAME'],
-			$search_model,
-			$insert_model,
-			$delete_model,
-			$pagination_model
-		);
-		
-		$file_model = str_replace($find, $replace, $file_model);
-			
-		fwrite($model, $file_model);
-		fclose($model);
+
+		return $names;
+	}
+
+	// 'A', 'B': the names as PHP strings, for an array(...) of the generated code
+	private function phpList(array $names) {
+		return implode(', ', array_map(function ($name) {
+			return var_export((string) $name, true);
+		}, $names));
 	}
 	
 	private function createView($module, $table, $data) {
@@ -456,7 +457,7 @@ class ModelAdminToolGenerator extends Model {
 					
 				$function = '
 				<script type="text/javascript"><!--
-					$("input[name=\'filter[' . $relationship['foreignkey'] . ']\']").autocomplete({
+					$("input[name=\'filter_' . $relationship['foreignkey'] . '\']").autocomplete({
 						source: function( request, response ) {
 							$.ajax({
 								url: "<?php echo $action_autocomplete' . $table_many . '; ?>",
@@ -534,16 +535,24 @@ class ModelAdminToolGenerator extends Model {
 			
 			$file_view_form = file_get_contents(DIR_LIBRARY . 'generator/view_form_file.dat');
 			
+			$schema = $this->getTableSchema($data['table_id']);
+
 			$field_input = '';
 			foreach ($data['fields'] as $field) {
 				if (isset($field['field_insert_check'])) {
+					$name = $field['field'];
+					$column = $schema->getField($name);
+
 					$field_input .= '
 					<div class="row">
 						<div class="col-sm-10">
-							<div class="form-group">
-								<label class="col-sm-2 control-label" for="' . $field['field'] . '"><?php echo $text_' . $field['field'] . '; ?></label>
+							<div class="form-group<?php echo isset($error_fields[\'' . $name . '\']) ? \' has-error\' : \'\'; ?>">
+								<label class="col-sm-2 control-label" for="' . $name . '"><?php echo $text_' . $name . '; ?></label>
 								<div class="col-sm-10">
-									<input type="text" name="' . $field['field'] . '" value="<?php echo esc($' . $field['field'] . '); ?>" placeholder="<?php echo $text_' . $field['field'] . '; ?>" id="' . $field['field'] . '" class="form-control" />
+									' . $this->formInput($column) . '
+									<?php if (isset($error_fields[\'' . $name . '\'])) { ?>
+									<div class="text-danger"><?php echo esc($error_fields[\'' . $name . '\']); ?></div>
+									<?php } ?>
 								</div>
 							</div>
 						</div>
@@ -611,6 +620,30 @@ class ModelAdminToolGenerator extends Model {
 		}
 	}
 	
+	// The input of a column in the generated form, from its schema: a list
+	// of the allowed values for ENUM, a text field limited to the length of
+	// the column for the others (the values are checked again on writing).
+	private function formInput(FieldSchema $column) {
+		$name = $column->getName();
+		$values = $column->getAllowedValues();
+
+		if ($values !== null && stripos($column->getDbType(), 'enum') === 0) {
+			$options = $column->isNullable() ? "\n\t\t\t\t\t\t\t\t\t\t<option value=\"\"></option>" : '';
+
+			foreach ($values as $value) {
+				$literal = var_export($value, true);
+
+				$options .= "\n\t\t\t\t\t\t\t\t\t\t<option value=\"<?php echo esc($literal); ?>\"<?php echo (string) \$$name === $literal ? ' selected=\"selected\"' : ''; ?>><?php echo esc($literal); ?></option>";
+			}
+
+			return '<select name="' . $name . '" id="' . $name . '" class="form-control">' . $options . "\n\t\t\t\t\t\t\t\t\t</select>";
+		}
+
+		$maxlength = $column->isText() && $column->getLength() > 0 && $column->getLength() < 65535 ? ' maxlength="' . (int) $column->getLength() . '"' : '';
+
+		return '<input type="text" name="' . $name . '" value="<?php echo esc($' . $name . '); ?>" placeholder="<?php echo $text_' . $name . '; ?>" id="' . $name . '" class="form-control"' . $maxlength . ' />';
+	}
+
 	private function createController($module, $table, $data) {
 		$controller = fopen(DIR_MODULE . $module . '/controller/' . strtolower($table['NAME']) . '.php', 'w');
 		
@@ -633,7 +666,7 @@ class ModelAdminToolGenerator extends Model {
 		if (isset($data['search_check'])) {
 			foreach ($data['fields'] as $field) {
 				if (isset($field['field_search_check'])) {
-					$filters_query .= 'if (isset($this->request->get[\'filter_' . $field['field'] . '\'])) {
+					$filters_query .= 'if (isset($this->request->get[\'filter_' . $field['field'] . '\']) && is_string($this->request->get[\'filter_' . $field['field'] . '\'])) {
 						$filter_' . $field['field'] . ' = $this->request->get[\'filter_' . $field['field'] . '\'];
 					} else {
 						$filter_' . $field['field'] . ' = null;
@@ -641,7 +674,7 @@ class ModelAdminToolGenerator extends Model {
 					
 					$this->data[\'filter_' . $field['field'] . '\'] = $filter_' . $field['field'] . ';';
 					
-					$url_filters .= 'if (isset($this->request->get[\'filter_' . $field['field'] . '\'])) {
+					$url_filters .= 'if (isset($this->request->get[\'filter_' . $field['field'] . '\']) && is_string($this->request->get[\'filter_' . $field['field'] . '\'])) {
 						$url .= \'&filter_' . $field['field'] . '=\' . urlencode(html_entity_decode($this->request->get[\'filter_' . $field['field'] . '\'], ENT_QUOTES, \'UTF-8\'));
 					}';
 					
@@ -686,7 +719,7 @@ class ModelAdminToolGenerator extends Model {
 			$url_pagination_filters = '';
 			foreach ($data['fields'] as $field) {
 				if (isset($field['field_search_check'])) {
-					$url_pagination_filters .= 'if (isset($this->request->get[\'filter_' . $field['field'] . '\'])) {
+					$url_pagination_filters .= 'if (isset($this->request->get[\'filter_' . $field['field'] . '\']) && is_string($this->request->get[\'filter_' . $field['field'] . '\'])) {
 						$url .= \'&filter_' . $field['field'] . '=\' . urlencode(html_entity_decode($this->request->get[\'filter_' . $field['field'] . '\'], ENT_QUOTES, \'UTF-8\'));
 					}';
 				}
@@ -720,19 +753,23 @@ class ModelAdminToolGenerator extends Model {
 				$action_autocomplete .= '$this->data[\'action_autocomplete' . $table_many . '\'] = $this->url->link(\'' . $module . '/' . strtolower($table['NAME']) . '/autocomplete' . $table_many . '\', \'\', \'SSL\');' . "\n";
 			}
 				
+			// the rows of the related table whose label starts with what was
+			// typed, read through the ORM: only the id and the label leave
 			foreach ($data['relationship'] as $relationship) {
 				$table_many = str_replace('_', '', ucfirst(strtolower($relationship['table_name'])));
-				$model = $module . "/" . strtolower($relationship['table_name']);
+				$related = var_export($relationship['table_name'], true);
+				$id = var_export($relationship['primarykey_id'], true);
+				$label = var_export($relationship['primarykey_label'], true);
 		
 				$function = 'public function autocomplete' . $table_many . '() {
-					$this->load->model(\'' . $model . '\');
-		
 					$result = array();
 		
-					if (isset($this->request->post[\'filter\'])) {
-						$filter = $this->request->post[\'filter\'];
-		
-						$result = $this->model_' . $module . '_' . strtolower($relationship['table_name']) . '->getAll' . $table_many . '($filter, 0, 10);
+					if (isset($this->request->post[\'filter\'][' . $label . ']) && is_scalar($this->request->post[\'filter\'][' . $label . '])) {
+						$term = addcslashes((string) $this->request->post[\'filter\'][' . $label . '], \'%_\\\\\') . \'%\';
+
+						foreach ($this->orm->table(' . $related . ')->findBy(array(' . var_export($relationship['primarykey_label'] . ' LIKE', true) . ' => $term), ' . $label . ', 10) as $row) {
+							$result[] = array(' . $id . ' => $row[' . $id . '], ' . $label . ' => $row[' . $label . ']);
+						}
 					}
 		
 					$this->response->setOutput(json_encode($result));
@@ -772,7 +809,7 @@ class ModelAdminToolGenerator extends Model {
 			$field_key_update = '';
 			foreach ($data['fields'] as $field) {
 				if (isset($field['key_check'])) {
-					$field_key_update .= '$this->data[\'' . $field['field'] . '\'] = $this->request->post[\'' . $field['field'] . '\'];';
+					$field_key_update .= '$this->data[\'' . $field['field'] . '\'] = is_scalar($this->request->post[\'' . $field['field'] . '\']) ? $this->request->post[\'' . $field['field'] . '\'] : \'\';';
 				}
 			}
 			
@@ -786,7 +823,7 @@ class ModelAdminToolGenerator extends Model {
 			$check_field_insert = '';
 			foreach ($data['fields'] as $field) {
 				if (isset($field['field_insert_check'])) {
-					$check_field_insert .= 'if (isset($this->request->post[\'' . $field['field'] . '\'])) {
+					$check_field_insert .= 'if (isset($this->request->post[\'' . $field['field'] . '\']) && is_scalar($this->request->post[\'' . $field['field'] . '\'])) {
 						$this->data[\'' . $field['field'] . '\'] = $this->request->post[\'' . $field['field'] . '\'];
 					} elseif (isset($' . strtolower($table['NAME']) . ')) {
 						$this->data[\'' . $field['field'] . '\'] = $' . strtolower($table['NAME']) . '[\'' . $field['field'] . '\'];
@@ -885,6 +922,7 @@ class ModelAdminToolGenerator extends Model {
 			'{action_update}',
 			'{action_delete}',
 			'{action_search}',
+			'{action_autocomplete}',
 			'{limit}',
 			'{filters_data_filter}',
 			'{filters_data_page}',
@@ -907,6 +945,7 @@ class ModelAdminToolGenerator extends Model {
 			$action_update,
 			$action_delete,
 			$action_search,
+			$action_autocomplete,
 			$limit,
 			$filters_data_filter,
 			$filters_data_page,
@@ -1085,12 +1124,5 @@ class ModelAdminToolGenerator extends Model {
 		file_put_contents($file, $php . "?>\n");
 	}
 
-	private function getType($type) {
-		if (strlen(strstr($type, 'int')) > 0) {
-			return 'KPDO::TYPE_INTEGER';
-		} else {
-			return 'KPDO::TYPE_VARCHAR';
-		}
-	}
 }
 ?>

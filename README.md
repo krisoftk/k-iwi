@@ -90,6 +90,12 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
     to some IP addresses and networks, IPv4 or IPv6, for the login, the
     session and their API keys (see [Security](#security)). Users without
     rules work from anywhere, as before.
+  - The code generator works on the schema and the ORM: the columns come
+    from `$this->schema`, the generated model reads and writes through
+    `$this->orm`, and the form shows under each field why the value was
+    refused (type, length, required, validation rules). The key must be
+    the table's primary key. Modules generated before keep working as
+    they are (see [Code generator](#code-generator)).
 - **1.1.1** (2026-12-07) — fixes.
   - MySQL: after `commit()` or `rollBack()` the connection goes back to
     autocommit. Before, the writes made after a transaction were left
@@ -416,6 +422,21 @@ out with the field names in every language and are translated from
 **Admin > System > Languages**. The common messages (added, updated, deleted)
 come from the user side's main language file.
 
+The generated model goes through the ORM (see
+[Rows of the tables](#rows-of-the-tables-orm)): every value is checked
+against the column and the validation rules of `krs_fields` and
+`krs_types` before it's written, and the form shows the reason under the
+field (texts `error_rule_*` of the user side's main language file). An
+empty field is NULL for a column that can be NULL and isn't text, and
+"required" for a NOT NULL column without a default. The list is ordered by
+the key, the search is "starts with", ENUM columns get a list of their
+values and text columns the length of the column as limit. Rows are found by
+the primary key, so insert, update and delete need a table that has one,
+and the key fields must be that key (ticked on their own when the table is
+picked); updating or deleting a row that is no longer there says so instead
+of reporting success. The relationships' autocomplete reads the related table through
+the ORM too and returns only its id and label.
+
 The generator writes PHP files into `krsobjm/<module>/`, so the web server
 needs write access there while you use it. It's a development tool: on a
 production server keep `krsobjm/` read-only and copy the generated module in
@@ -540,6 +561,7 @@ try {
 	$orders->delete($id);                                                     // rows deleted
 } catch (OrmValidationException $e) {
 	$errors = $e->getErrors();     // column => array('rule' => ..., 'param' => ...)
+	$texts = $e->getMessages($this->language);   // column => message for the user
 }
 ```
 

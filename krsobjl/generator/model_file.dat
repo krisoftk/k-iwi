@@ -1,4 +1,7 @@
 <?php
+// Made by the K-iwi generator: the rows of {table} through the ORM
+// ($this->orm), which checks every value against the schema of the table
+// (type, length, NULL, validation rules) before writing it.
 class Model{Module}{Table} extends Model {
 
 	{search_model}
@@ -8,5 +11,7 @@ class Model{Module}{Table} extends Model {
 	{delete_model}
 	
 	{pagination_model}
+	
+	{key_model}
 }
 ?>

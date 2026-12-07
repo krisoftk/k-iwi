@@ -187,7 +187,7 @@ The standard layout, which the generator also produces:
   null → IS [NOT] NULL; array → IN; empty IN → 1=0); identifiers validated against the schema and quoted with
   `KPDO::quoteIdentifier()` (new in drivers: MySQL backticks, ODBC double quotes); table via `t:` (plain names only);
   values bound (numeric columns as numbers, everything else as escaped strings, null inlined as NULL); non-numeric
-  value `=` numeric column → no match. Writes validated (`OrmValidationException::getErrors()`) and refused on
+  value `=` numeric column → no match. Writes validated (`OrmValidationException::getErrors()`, `getMessages($language)`) and refused on
   read-only tables (`OrmException`). No permission checks, no transaction helper (use the
   connection's `beginTransaction()`/`commit()`/`rollBack()`).
 
@@ -243,7 +243,13 @@ The standard layout, which the generator also produces:
   routes, fired asynchronously over a socket with the same key.
 - **Code generator**: Admin > Tools > Generator (`admin/tool/generator`) reads a registered table and writes a
   full module from the `krsobjl/generator/*.dat` templates (CRUD list/form, pagination, autocomplete,
-  installer, menu, languages).
+  installer, menu, languages). 2.0: columns from `$this->schema` (`getDescribeTable()` keeps describeTable's
+  JSON shape + `primary`/`auto`); `normalize()` checks the posted form against the schema (real columns with
+  plain names only, as they go into the generated code; key = primary key when insert/delete; relationships
+  to registered tables, one per table). Generated model = `$this->orm` (`findBy` with `'COL LIKE'` filters
+  ordered by the key, `count`, `find`/`insert`/`update`/`delete` by primary key, `model_key.dat`); controller
+  catches `OrmValidationException` → `getMessages($this->language)` under each field (`error_rule_*` in the
+  site's main language files); autocomplete reads the related table via the ORM (id + label only).
 - **Misc libraries** (`krsobjl/misc/`, plain PHP, no Composer): `KReader` (csv/xls/xlsx/xml/SpreadsheetML),
   `KWriter`, `KPdf`, `KZip`, `KImport`, `KDownload`, `KParser`, `kout`, `utf8_*`, `Pagination`.
 - **Mail**: `krsobjl/system/mail.php`. **Log**: `Log` writes to `DIR_LOGS` (`setting.file_log`).

@@ -1,28 +1,16 @@
 public function getAll{Table}($data = array()) {
-	$sql = "SELECT * FROM t:table";
-	
-	$implode = array();
-	$params = array();
+	$start = isset($data['start']) ? max(0, (int) $data['start']) : 0;
+	$limit = isset($data['limit']) ? max(1, (int) $data['limit']) : null;
+
+	return $this->orm->table('{table}')->findBy($this->filters{Table}($data), {order}, $limit, $start);
+}
+
+// the conditions of the list's filters: "starts with", with % and _ typed by
+// the user searched as they are, not as LIKE wildcards
+private function filters{Table}($data) {
+	$where = array();
 
 	{filters_query}
 
-	if ($implode) {
-		$sql .= " WHERE " . implode(" AND ", $implode);
-	}
-
-	$db = UtilityDB::getDBfromTable('{table}');
-	$stmt = $db->prepare($sql);
-	$stmt->bindTable("table", "{table}");
-
-	foreach (array_keys($params) as $name) {
-		$stmt->bindParam($name, $params[$name], KPDO::TYPE_VARCHAR);
-	}
-	
-	if (isset($data['start']) || isset($data['limit'])) {
-		$stmt->limit($data['start'], $data['limit']);
-	}
-	
-	$stmt->execute();
-				
-	return $stmt->fetchAll();
+	return $where;
 }

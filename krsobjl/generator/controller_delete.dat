@@ -4,16 +4,19 @@ public function delete() {
 	$this->load->model('{module}/{table}');
 		
 	if ($this->validateDelete()) {
-		$result = $this->model_{module}_{table}->delete{Table}($this->request->post);
-		
-		$this->session->data['success'] = $this->language->get('success_delete');
-		
-		$url = '';
-		{url_filters}
-		
-		{url_page}
-		
-		$this->redirect($this->url->link('{module}/{table}', $url, 'SSL'));
+		if ($this->model_{module}_{table}->delete{Table}($this->request->post)) {
+			$this->session->data['success'] = $this->language->get('success_delete');
+			
+			$url = '';
+			{url_filters}
+			
+			{url_page}
+			
+			$this->redirect($this->url->link('{module}/{table}', $url, 'SSL'));
+		}
+
+		// no row deleted: someone else deleted it, or the key matches none
+		$this->error['warning'] = $this->language->get('error_not_found');
 	}
 	
 	$this->getList();

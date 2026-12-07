@@ -98,10 +98,30 @@ $_['error_confirm_password'] = 'La nuova password e la conferma non coincidono.'
 $_['error_communication'] = 'Errore di comunicazione, riprova.';
 $_['error_unauthorized'] = 'Autenticazione richiesta: API key non valida o assente.';
 $_['error_forbidden'] = 'Non hai i permessi per questo programma.';
+// validation of the rows written through the ORM (OrmValidationException::getMessages())
+$_['error_form'] = 'Alcuni campi non sono validi: vedi i messaggi sotto di essi.';
+$_['error_rule_required'] = 'Obbligatorio.';
+$_['error_rule_type'] = 'Valore non valido.';
+$_['error_rule_unknown'] = 'Campo sconosciuto.';
+$_['error_rule_integer'] = 'Deve essere un numero intero.';
+$_['error_rule_numeric'] = 'Deve essere un numero.';
+$_['error_rule_range'] = 'Deve essere compreso tra %s e %s.';
+$_['error_rule_digits'] = 'Al massimo %s cifre prima della virgola e %s dopo.';
+$_['error_rule_date'] = 'Deve essere una data: AAAA-MM-GG.';
+$_['error_rule_datetime'] = 'Deve essere una data con ora: AAAA-MM-GG HH:MM[:SS].';
+$_['error_rule_time'] = 'Deve essere un orario: HH:MM[:SS].';
+$_['error_rule_in'] = 'Deve essere uno tra: %s.';
+$_['error_rule_minlength'] = 'Almeno %s caratteri.';
+$_['error_rule_maxlength'] = 'Al massimo %s caratteri.';
+$_['error_rule_min'] = 'Deve essere almeno %s.';
+$_['error_rule_max'] = 'Deve essere al massimo %s.';
+$_['error_rule_email'] = 'Deve essere un indirizzo e-mail.';
+$_['error_rule_url'] = 'Deve essere un indirizzo che inizia con http:// o https://.';
 
 // Generated modules
 $_['success_insert'] = 'Inserito con successo';
 $_['success_update'] = 'Aggiornato con successo';
 $_['success_delete'] = 'Cancellato con successo';
 $_['error_delete'] = 'Errore durante la cancellazione';
+$_['error_not_found'] = 'La riga non c\'è più: qualcuno potrebbe averla cancellata.';
 ?>
