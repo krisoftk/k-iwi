@@ -17,6 +17,11 @@ themes, API keys and the generator from the user's side see `README.md`.
 
 Naming: `krsobj` + `p`ublic / `l`ibrary / `m`odules / `d`ocs.
 
+The `.htaccess` deny of the non-public folders is only a safety net (Apache with `AllowOverride AuthConfig`/`All`;
+nginx, IIS and `php -S` ignore it). With the DocumentRoot on the project root everything works at `.../krsobjp/`
+(the URLs come from `config/installed.ini`), but `config/config.ini` is then reachable wherever the `.htaccess` isn't
+read.
+
 ## Entry points
 
 All of them are plain front controllers that build a `Registry` by hand (no DI container).

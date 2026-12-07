@@ -162,9 +162,18 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
    </Directory>
    ```
 
+   Put nothing else in `krsobjp` (backups, exports, copies of the
+   configuration): everything in it is served to anyone who asks.
+
    The folders outside `krsobjp` also ship an `.htaccess` that denies any
    access, as a safety net if the DocumentRoot points to the project root by
-   mistake.
+   mistake. Only Apache reads it, and only where `AllowOverride` allows it
+   (`AuthConfig` or `All`) on the project root's folders: nginx, IIS and
+   PHP's built-in server ignore it and serve `config/config.ini`, with the
+   database password, to anyone who asks. If the DocumentRoot really can't
+   be `krsobjp`, K-iwi still works with the address ending in `/krsobjp/`
+   (e.g. `https://example.com/krsobjp/`), but then the protection of
+   everything else is up to that `.htaccess` or the web server's rules.
 
 2. **Create an empty database** in your database engine. With MySQL/MariaDB
    use the `utf8mb4` charset (e.g. `CREATE DATABASE kiwi CHARACTER SET
@@ -189,6 +198,12 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
    see `OK` as a result, the framework is installed. Any other message, or a
    blank page, means that something went wrong during the installation: check
    `config/config.ini` and, if the problem persists, the PHP error log.
+
+   Once installed, the installer answers 403 (`config/installed.ini` holds
+   the address). Until then whoever opens it installs K-iwi with the default
+   `admin`/`admin` login, and whoever logs in first chooses its password:
+   run the installer and change the password as soon as the files are on the
+   server, or keep the server unreachable until you have done so.
 
 5. **Log in to the admin**:
 
