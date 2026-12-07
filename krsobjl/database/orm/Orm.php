@@ -28,8 +28,9 @@ final class Orm {
 	}
 
 	/**
-	 * The table registered with this name (see SchemaRepository::table()).
-	 * Throws OrmException if there's none.
+	 * The table registered with this name or alias (see
+	 * SchemaRepository::table()). Throws OrmException if there's none or it's
+	 * turned off (TableSchema::isActive()).
 	 *
 	 * @return OrmTable
 	 */
@@ -38,6 +39,10 @@ final class Orm {
 
 		if (!$schema) {
 			throw new OrmException("Table not registered: $name");
+		}
+
+		if (!$schema->isActive()) {
+			throw new OrmException("Table turned off: {$schema->getName()}");
 		}
 
 		$key = $schema->getId();

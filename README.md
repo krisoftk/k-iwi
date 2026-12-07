@@ -74,6 +74,12 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
   - Output compression (`setting.compression`): never on a response that
     already has a `Content-Encoding`, `Vary: Accept-Encoding` for caches,
     `q=0` respected; a page whose whole content is `0` is sent too.
+  - Aliases, tables and connections turned off, rules per type: a table or
+    a connection can have a second name to be found by (`ALIAS`), can be
+    turned off (`IS_ACTIVE` = 0: the ORM refuses its tables, nothing is
+    opened to a connection turned off; never the framework's own), and the
+    rules of `krs_types.BASE_VALIDATION` apply to every column of that type
+    (see [Tables and columns](#tables-and-columns-schema)).
   - IP access per user (Admin > Users > IP access): a user can be limited
     to some IP addresses and networks, IPv4 or IPv6, for the login, the
     session and their API keys (see [Security](#security)). Users without
@@ -214,9 +220,10 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
   installation.url_https = "https://www.example.com/"
   ```
 - The same command adds the metadata columns of 2.0 (`krs_fields.REF_TABLE`,
-  `REF_FIELD`, `VALIDATION`, `IS_READ_ONLY` of `krs_tables` and
-  `krs_databases`, all nullable) and the references between the framework's
-  tables. Until then the framework works without them.
+  `REF_FIELD`, `VALIDATION`; `IS_READ_ONLY`, `ALIAS` and `IS_ACTIVE` of
+  `krs_tables` and `krs_databases`; `krs_types.BASE_VALIDATION`: nullable,
+  `IS_ACTIVE` 1 for every row already there) and the references between the
+  framework's tables. Until then the framework works without them.
 - It also adds the table of the IP access per user, `krs_users_ip_rules`.
   A database used by K-iwi 2 already has it: it's only registered, and from
   then on its rules are applied (the report says how many users are limited
@@ -463,6 +470,32 @@ table doesn't have is an error too (`unknown`). `getReferences()` lists the
 columns that refer to another table, `$this->schema->referencesTo('krs_users')`
 the columns that refer to a table; `isReadOnly()` tells whether the table
 or its connection is marked `IS_READ_ONLY`.
+
+Tables and connections have options too, and the types of `krs_types`
+rules every column of the type must follow:
+
+```php
+$this->schema->setTableOptions('t_orders', array('alias' => 'orders'));  // table('orders') finds it
+$this->schema->setTableOptions('orders', array('active' => false));      // the ORM refuses it
+$this->schema->setTableOptions('orders', array('read_only' => true));    // the ORM doesn't write to it
+
+$erp = $this->schema->databaseId('erp');            // krs_databases by alias, then by database name
+$this->schema->setDatabaseOptions($erp, array('alias' => 'erp', 'active' => false));
+$this->schema->connection($erp);                    // null: turned off
+
+$this->schema->setTypeValidation(KPDO::TYPE_INTEGER, 'min:0');           // every INTEGER column
+$this->schema->setTypeValidation(KPDO::TYPE_VARCHAR, 'maxlength:200', '255');
+```
+
+A name always wins over an alias; an alias is a plain name and doesn't name
+another table (or connection). A table is inactive when it or its
+connection is turned off: `table()` still describes it (`isActive()` is
+false) but `$this->orm->table()` throws `OrmException`. The framework's
+tables (`krs_*`) and its own connection are always active. The rules of a
+column's own `VALIDATION` are added to those of its type and win over a
+rule of the same name. A column's type is the one of its `krs_fields` row;
+for a table without one, the `krs_types` row with the same type and length,
+or else the one with the same type and no `PARAM`.
 
 ### Rows of the tables (ORM)
 

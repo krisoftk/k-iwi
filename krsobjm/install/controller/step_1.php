@@ -55,7 +55,11 @@ class ControllerInstallStep1 extends Controller {
 		array("PASSWORD", array(KPDO::TYPE_VARCHAR, 45), KPDO::NOT_NULL),
 		array("MODULE_ID", array(KPDO::TYPE_INTEGER), KPDO::NOT_NULL|KPDO::UNIQUE),
 		// 1: the framework's data layer doesn't write to this connection
-		array("IS_READ_ONLY", array(KPDO::TYPE_SMALLINT))
+		array("IS_READ_ONLY", array(KPDO::TYPE_SMALLINT)),
+		// another name to find the connection by (SchemaRepository::databaseId())
+		array("ALIAS", array(KPDO::TYPE_VARCHAR, 45)),
+		// 0: turned off, nothing is opened to it (not the framework's own)
+		array("IS_ACTIVE", array(KPDO::TYPE_SMALLINT), KPDO::NOT_NULL, 1)
 		);
 		
 		$tables['krs_tables'] = array(
@@ -64,13 +68,19 @@ class ControllerInstallStep1 extends Controller {
 		array("DATABASE_ID", array(KPDO::TYPE_INTEGER), KPDO::NOT_NULL),
 		array("MODULE_ID", array(KPDO::TYPE_INTEGER), KPDO::NOT_NULL|KPDO::UNIQUE),
 		// 1: the framework's data layer doesn't write to this table
-		array("IS_READ_ONLY", array(KPDO::TYPE_SMALLINT))
+		array("IS_READ_ONLY", array(KPDO::TYPE_SMALLINT)),
+		// another name SchemaRepository::table() finds the table by
+		array("ALIAS", array(KPDO::TYPE_VARCHAR, 45)),
+		// 0: turned off, the ORM refuses it (not the krs_ tables)
+		array("IS_ACTIVE", array(KPDO::TYPE_SMALLINT), KPDO::NOT_NULL, 1)
 		);
 		
 		$tables['krs_types'] = array(
 		array("ID", array(KPDO::TYPE_INTEGER), KPDO::NOT_NULL|KPDO::AUTO_INCREMENT|KPDO::PRIMARY_KEY),
 		array("NAME", array(KPDO::TYPE_VARCHAR, 45), KPDO::NOT_NULL),
-		array("PARAM", array(KPDO::TYPE_VARCHAR, 255))
+		array("PARAM", array(KPDO::TYPE_VARCHAR, 255)),
+		// validation rules of every column of this type (see FieldSchema)
+		array("BASE_VALIDATION", array(KPDO::TYPE_VARCHAR, 2048))
 		);
 		
 		$tables['krs_fields'] = array(

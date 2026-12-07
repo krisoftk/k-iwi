@@ -22,7 +22,8 @@
  * It also writes config/installed.ini, the address of the installation
  * that K-iwi 2.0 reads, from the krsobjp/globals.php of the old installer,
  * and adds the metadata columns of 2.0 (krs_fields.REF_TABLE, REF_FIELD,
- * VALIDATION; IS_READ_ONLY of krs_tables and krs_databases), and the
+ * VALIDATION; IS_READ_ONLY, ALIAS and IS_ACTIVE of krs_tables and
+ * krs_databases; krs_types.BASE_VALIDATION), and the
  * krs_users_ip_rules table of the per-user IP access (an existing one, made
  * by K-iwi 2, is only registered and its rules are applied from then on).
  *
@@ -390,11 +391,16 @@ if (table_exists($db, 'krs_users_ip_rules')) {
 // ---------------------------------------------------------------------------
 section('Schema metadata (2.0)');
 
-// Metadata the database doesn't know, read by SchemaRepository: all
-// nullable, NULL = none, so the rows already there need nothing.
+// Metadata the database doesn't know, read by SchemaRepository: nullable,
+// NULL = none, or IS_ACTIVE 1 for every row already there.
 $metadataColumns = array(
 	array('krs_databases', 'IS_READ_ONLY', 'smallint(6) DEFAULT NULL', 'the framework doesn\'t write to the connection'),
 	array('krs_tables', 'IS_READ_ONLY', 'smallint(6) DEFAULT NULL', 'the framework doesn\'t write to the table'),
+	array('krs_databases', 'ALIAS', 'varchar(45) DEFAULT NULL', 'another name of the connection'),
+	array('krs_databases', 'IS_ACTIVE', 'smallint(6) NOT NULL DEFAULT 1', '0 = connection turned off'),
+	array('krs_tables', 'ALIAS', 'varchar(45) DEFAULT NULL', 'another name of the table'),
+	array('krs_tables', 'IS_ACTIVE', 'smallint(6) NOT NULL DEFAULT 1', '0 = table turned off'),
+	array('krs_types', 'BASE_VALIDATION', 'varchar(2048) DEFAULT NULL', 'validation rules of every column of the type'),
 	array('krs_fields', 'REF_TABLE', 'varchar(45) DEFAULT NULL', 'table the column refers to'),
 	array('krs_fields', 'REF_FIELD', 'varchar(45) DEFAULT NULL', 'column of REF_TABLE, empty = its primary key'),
 	array('krs_fields', 'VALIDATION', 'varchar(2048) DEFAULT NULL', 'validation rules'),
@@ -412,7 +418,8 @@ foreach ($metadataColumns as $column) {
 
 	if ($apply) {
 		$db->exec("ALTER TABLE $table ADD COLUMN $name $definition");
-	} else {
+	} elseif ($table === 'krs_fields') {
+		// the references below are written into krs_fields' columns
 		$metadataReady = false;
 	}
 

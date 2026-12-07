@@ -9,7 +9,9 @@
  * usable as it is in bindParam().
  *
  * validate() checks a value against the column (type, length, range, null)
- * and against the rules of krs_fields.VALIDATION, separated by "|":
+ * and against the rules of its type (krs_types.BASE_VALIDATION) and its own
+ * (krs_fields.VALIDATION, winning over a type rule of the same name),
+ * separated by "|":
  *
  *   required             a value that isn't empty (spaces don't count)
  *   email, url           an e-mail address, an http(s) URL
@@ -40,11 +42,13 @@ final class FieldSchema {
 	private $position;
 	private $reference;
 	private $rules;
+	private $typeRules;
 
 	/**
 	 * $data: name, type (KPDO type), db_type, length, scale, unsigned,
 	 * nullable, primary_key, unique, index, auto_increment, default (null =
-	 * none), metadata (row of krs_fields + krs_types, or null), position.
+	 * none), metadata (row of krs_fields + krs_types, or null), position,
+	 * type_rules (rules of its krs_types row, as parseRules() returns them).
 	 */
 	public function __construct(array $data) {
 		$this->name          = (string) $data['name'];
@@ -68,7 +72,8 @@ final class FieldSchema {
 		$this->reference = $refTable === '' ? null : array('table' => $refTable, 'field' => isset($meta['REF_FIELD']) ? trim((string) $meta['REF_FIELD']) : '');
 
 		// rules written by hand in the database: the unknown ones are ignored
-		$this->rules = self::parseRules(isset($meta['VALIDATION']) ? (string) $meta['VALIDATION'] : '', false);
+		$this->typeRules = isset($data['type_rules']) && is_array($data['type_rules']) ? $data['type_rules'] : array();
+		$this->rules = array_merge($this->typeRules, self::parseRules(isset($meta['VALIDATION']) ? (string) $meta['VALIDATION'] : '', false));
 	}
 
 	public function getName() {
@@ -166,9 +171,14 @@ final class FieldSchema {
 		return $this->reference;
 	}
 
-	// the validation rules of the metadata: rule => parameter (null if none)
+	// the validation rules, of its type and its own: rule => parameter (null if none)
 	public function getRules() {
 		return $this->rules;
+	}
+
+	// the rules that come from its type (krs_types.BASE_VALIDATION)
+	public function getTypeRules() {
+		return $this->typeRules;
 	}
 
 	public function hasRule($rule) {

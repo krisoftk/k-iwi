@@ -161,6 +161,15 @@ The standard layout, which the generator also produces:
   `SchemaRepository::setFieldMetadata()` (checks everything, creates a TYPE_ID 0 krs_fields row for imported tables;
   writes via `UtilityDB::setFieldMetadata`) and `referencesTo()`. Framework FKs: `UtilityDB::frameworkReferences()`,
   applied by `applyFrameworkReferences()` only where REF_TABLE is empty. String length via `iconv_strlen` (no mbstring).
+- **Aliases, IS_ACTIVE, type rules (2.0)**: `krs_tables/krs_databases.ALIAS` (nullable) and `IS_ACTIVE` (NOT NULL
+  DEFAULT 1; missing column or NULL = active), `krs_types.BASE_VALIDATION`. `findRow()`: name exact, name ci, alias
+  exact, alias ci. `TableSchema::getAlias()/isActive()` (table and its db active; `krs_*` tables and the config.ini
+  db always active). `connection()` returns null for an inactive db; `Orm::table()` throws on an inactive table.
+  `databaseId($name)` (alias, then NAME). Setters `setTableOptions()`/`setDatabaseOptions()` (alias/active/read_only,
+  alias unique among names and aliases, plain identifier) and `setTypeValidation($type, $rules[, $param])`; they
+  throw RuntimeException pointing to upgrade.php if the columns are missing. Type rules of a column: its krs_fields
+  TYPE_ID row, else krs_types row with same NAME and PARAM = length, else same NAME and empty PARAM;
+  `FieldSchema::getTypeRules()`, `getRules()` = type rules merged with the column's (column wins).
 - **ORM (2.0, phase 3)** (`krsobjl/database/orm/`): registry `orm` (after `schema`). `$this->orm->table($n [, $module])`
   → `OrmTable`: `find($key)`, `exists`, `findOne/findBy($where, $order, $limit, $offset)`, `findAll`, `count`,
   `insert` (returns key: auto-inc id / given PK / array for composite / null), `update($key,$row)` and `delete($key)`

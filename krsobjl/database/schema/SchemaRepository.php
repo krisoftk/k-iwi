@@ -19,9 +19,15 @@
  * setFieldMetadata()): the column another table's column refers to
  * (krs_fields.REF_TABLE/REF_FIELD), validation rules (krs_fields.VALIDATION,
  * see FieldSchema::validate()), read-only tables and connections
- * (krs_tables/krs_databases.IS_READ_ONLY). An installation whose tables
- * don't have these columns yet (tools/upgrade.php adds them) works the same,
- * without them.
+ * (krs_tables/krs_databases.IS_READ_ONLY), a second name to find a table
+ * or a connection by (krs_tables/krs_databases.ALIAS), tables and connections
+ * turned off (krs_tables/krs_databases.IS_ACTIVE = 0, see setTableOptions()),
+ * rules for every column of a type (krs_types.BASE_VALIDATION, see
+ * setTypeValidation()). An installation whose tables don't have these
+ * columns yet (tools/upgrade.php adds them) works the same, without them.
+ *
+ * The framework's own tables (krs_*) and its own connection are always
+ * active, whatever IS_ACTIVE says: the framework can't work without them.
  *
  * Available as $this->schema in controllers and models. Nothing is read until
  * it's used; the list of tables, every described table and every connection
@@ -31,6 +37,7 @@ final class SchemaRepository {
 	private $registry;
 	private $rows = null;
 	private $databases = null;
+	private $types = null;
 	private $tables = array();
 	private $connections = array();
 
@@ -40,8 +47,9 @@ final class SchemaRepository {
 
 	/**
 	 * The table registered with this name (exact name first, then without
-	 * regard to case), optionally only among the tables of $module. null if
-	 * there's none.
+	 * regard to case, then the same for the aliases: a name always wins over
+	 * an alias), optionally only among the tables of $module. null if there's
+	 * none. An inactive table is returned too: see TableSchema::isActive().
 	 *
 	 * @return TableSchema|null
 	 */
@@ -83,7 +91,9 @@ final class SchemaRepository {
 	/**
 	 * KPDO connection of a krs_databases row, opened once per request. The
 	 * row that names the framework's own database (same driver, host, port,
-	 * user and database as config.ini) uses the framework's connection.
+	 * user and database as config.ini) uses the framework's connection. null
+	 * for an unknown row and for an inactive one (IS_ACTIVE = 0): nothing is
+	 * opened to a database turned off.
 	 *
 	 * @return KPDO|null
 	 */
@@ -97,19 +107,35 @@ final class SchemaRepository {
 		$databases = $this->databases();
 		$row = isset($databases[$databaseId]) ? $databases[$databaseId] : null;
 
-		if (!$row) {
+		if (!$row || !$this->databaseActive($row)) {
 			return $this->connections[$databaseId] = null;
 		}
 
-		$config = $this->registry->get('config');
+		return $this->connections[$databaseId] = $this->isFrameworkDatabase($row) ? $this->db() : new KPDO($row['TYPE'], $row['IP'], $row['PORT'], $row['USERNAME'], $row['PASSWORD'], $row['NAME']);
+	}
 
-		$same = strcasecmp((string) $row['TYPE'], (string) $config->get('database.driver')) === 0
-			&& (string) $row['IP'] === (string) $config->get('database.host')
-			&& (string) $row['PORT'] === (string) $config->get('database.port')
-			&& (string) $row['USERNAME'] === (string) $config->get('database.user')
-			&& (string) $row['NAME'] === (string) $config->get('database.name');
+	/**
+	 * The ID of the krs_databases row with this alias, or else with this
+	 * database name (exact first, then without regard to case), null if
+	 * there's none: a connection named the same on every installation, whose
+	 * ID may differ. $this->schema->connection($this->schema->databaseId('erp'))
+	 */
+	public function databaseId($name) {
+		$name = (string) $name;
 
-		return $this->connections[$databaseId] = $same ? $this->db() : new KPDO($row['TYPE'], $row['IP'], $row['PORT'], $row['USERNAME'], $row['PASSWORD'], $row['NAME']);
+		foreach (array('ALIAS', 'NAME') as $column) {
+			foreach (array(true, false) as $exact) {
+				foreach ($this->databases() as $id => $row) {
+					$value = (string) $this->value($row, $column);
+
+					if ($value !== '' && ($exact ? $value === $name : strcasecmp($value, $name) === 0)) {
+						return $id;
+					}
+				}
+			}
+		}
+
+		return null;
 	}
 
 	/**
@@ -129,7 +155,9 @@ final class SchemaRepository {
 	public function reload() {
 		$this->rows = null;
 		$this->databases = null;
+		$this->types = null;
 		$this->tables = array();
+		$this->connections = array();
 	}
 
 	/**
@@ -233,6 +261,105 @@ final class SchemaRepository {
 		$this->reload();
 	}
 
+	/**
+	 * Writes the options of a registered table into krs_tables. $values, any of:
+	 *
+	 *   'alias'     => 'orders'   another name table() finds it by, '' = none
+	 *   'active'    => false      false: the ORM refuses the table
+	 *   'read_only' => true       true: the ORM doesn't write to it
+	 *
+	 * An alias is a plain name (letters, digits, _), not the name or the
+	 * alias of another table. The framework's tables (krs_*) can't be turned
+	 * off. Throws InvalidArgumentException, or RuntimeException when
+	 * krs_tables doesn't have the columns yet (tools/upgrade.php).
+	 */
+	public function setTableOptions($table, array $values, $module = null) {
+		$row = $this->findRow((string) $table, $module);
+
+		if (!$row) {
+			throw new InvalidArgumentException("Table not registered: $table");
+		}
+
+		$update = $this->options($values, isset($values['active']) && !$values['active'] && self::isFrameworkTable($row['NAME']) ? "{$row['NAME']} is a table of the framework: it can't be turned off" : null);
+
+		if (array_key_exists('ALIAS', $update) && $update['ALIAS'] !== null) {
+			foreach ($this->rows() as $other) {
+				if ($other['ID'] != $row['ID'] && (strcasecmp($other['NAME'], $update['ALIAS']) === 0 || strcasecmp((string) $this->value($other, 'ALIAS'), $update['ALIAS']) === 0)) {
+					throw new InvalidArgumentException("Alias {$update['ALIAS']} already names the table {$other['NAME']}");
+				}
+			}
+		}
+
+		$this->update('krs_tables', $row['ID'], $update);
+	}
+
+	/**
+	 * Writes the options of a krs_databases row (its ID, see databaseId()):
+	 * 'alias', 'active', 'read_only' as for setTableOptions(). An alias isn't
+	 * the alias or the name of another row. The framework's own connection
+	 * can't be turned off.
+	 */
+	public function setDatabaseOptions($databaseId, array $values) {
+		$databases = $this->databases();
+		$row = isset($databases[(int) $databaseId]) ? $databases[(int) $databaseId] : null;
+
+		if (!$row) {
+			throw new InvalidArgumentException("No connection with ID $databaseId");
+		}
+
+		$update = $this->options($values, isset($values['active']) && !$values['active'] && $this->isFrameworkDatabase($row) ? "The framework's own connection can't be turned off" : null);
+
+		if (array_key_exists('ALIAS', $update) && $update['ALIAS'] !== null) {
+			foreach ($databases as $id => $other) {
+				if ($id != $row['ID'] && (strcasecmp((string) $other['NAME'], $update['ALIAS']) === 0 || strcasecmp((string) $this->value($other, 'ALIAS'), $update['ALIAS']) === 0)) {
+					throw new InvalidArgumentException("Alias {$update['ALIAS']} already names the connection #$id");
+				}
+			}
+		}
+
+		$this->update('krs_databases', $row['ID'], $update);
+	}
+
+	/**
+	 * Writes the rules every column of a KPDO type must follow
+	 * (krs_types.BASE_VALIDATION, same rules as FieldSchema::validate(), ''
+	 * = none) into the krs_types rows of that type: all of them, or only the
+	 * one with that PARAM (e.g. KPDO::TYPE_VARCHAR, '255'). The rules of a
+	 * column (krs_fields.VALIDATION) are added to them and win over a rule of
+	 * the same name. Returns how many rows it wrote.
+	 *
+	 * The type of a column: its krs_fields row's, if it has one; otherwise the
+	 * krs_types row with its KPDO type and its length (PARAM), or else the one
+	 * with its KPDO type and no PARAM, which stands for every length; none
+	 * otherwise (a varchar(45) column of an imported table doesn't take the
+	 * rules of VARCHAR 255).
+	 */
+	public function setTypeValidation($type, $rules, $param = null) {
+		$parsed = FieldSchema::parseRules((string) $rules);
+
+		if ($parsed === false) {
+			throw new InvalidArgumentException('Unknown or malformed validation rules: ' . $rules);
+		}
+
+		$ids = array();
+
+		foreach ($this->types() as $id => $row) {
+			if (strcasecmp((string) $row['NAME'], (string) $type) === 0 && ($param === null || (string) $row['PARAM'] === (string) $param)) {
+				$ids[] = $id;
+			}
+		}
+
+		if (!$ids) {
+			throw new InvalidArgumentException("No type $type" . ($param === null ? '' : " ($param)") . " in krs_types");
+		}
+
+		foreach ($ids as $id) {
+			$this->update('krs_types', $id, array('BASE_VALIDATION' => FieldSchema::formatRules($parsed)));
+		}
+
+		return count($ids);
+	}
+
 	// ------------------------------------------------------------------ internals
 
 	private function db() {
@@ -270,9 +397,138 @@ final class SchemaRepository {
 		return $this->databases;
 	}
 
+	// krs_types, by ID
+	private function types() {
+		if ($this->types === null) {
+			$stmt = $this->db()->prepare("SELECT * FROM t:krs_types ORDER BY ID");
+			$stmt->bindTable("krs_types", "krs_types");
+			$stmt->execute();
+
+			$this->types = array();
+
+			while (($row = $stmt->fetch(KPDO::FETCH_ASSOC))) {
+				$this->types[(int) $row['ID']] = $row;
+			}
+		}
+
+		return $this->types;
+	}
+
+	// the rules of krs_types.BASE_VALIDATION for a column (see setTypeValidation())
+	private function typeRules($type, $length, $meta) {
+		$types = $this->types();
+		$row = null;
+
+		if ($meta && isset($types[(int) $meta['TYPE_ID']])) {
+			$row = $types[(int) $meta['TYPE_ID']];
+		} else {
+			foreach ($types as $candidate) {
+				if (strcasecmp((string) $candidate['NAME'], (string) $type) !== 0) {
+					continue;
+				}
+
+				$param = trim((string) $candidate['PARAM']);
+
+				if ($length !== null && $param === (string) $length) {
+					$row = $candidate;
+					break;
+				}
+
+				// no PARAM ('null' as the installer writes it for CLOB): any length
+				if ($row === null && ($param === '' || strcasecmp($param, 'null') === 0)) {
+					$row = $candidate;
+				}
+			}
+		}
+
+		// rules written by hand in the database: the unknown ones are ignored
+		return $row ? FieldSchema::parseRules((string) $this->value($row, 'BASE_VALIDATION'), false) : array();
+	}
+
 	// a column of a metadata row, '' when the installation doesn't have it
 	private function value($row, $column) {
 		return isset($row[$column]) ? $row[$column] : '';
+	}
+
+	// IS_ACTIVE = 0 turns a row off; no column (not upgraded) or NULL = active
+	private static function flagOff($row) {
+		return isset($row['IS_ACTIVE']) && (string) $row['IS_ACTIVE'] !== '' && (int) $row['IS_ACTIVE'] === 0;
+	}
+
+	private static function isFrameworkTable($name) {
+		return stripos((string) $name, 'krs_') === 0;
+	}
+
+	// the krs_databases row of the framework's own database (as config.ini)
+	private function isFrameworkDatabase($row) {
+		$config = $this->registry->get('config');
+
+		return strcasecmp((string) $row['TYPE'], (string) $config->get('database.driver')) === 0
+			&& (string) $row['IP'] === (string) $config->get('database.host')
+			&& (string) $row['PORT'] === (string) $config->get('database.port')
+			&& (string) $row['USERNAME'] === (string) $config->get('database.user')
+			&& (string) $row['NAME'] === (string) $config->get('database.name');
+	}
+
+	private function databaseActive($row) {
+		return !self::flagOff($row) || $this->isFrameworkDatabase($row);
+	}
+
+	// 'alias'/'active'/'read_only' -> columns of krs_tables/krs_databases
+	private function options(array $values, $refuseOff) {
+		$unknown = array_diff(array_keys($values), array('alias', 'active', 'read_only'));
+
+		if ($unknown) {
+			throw new InvalidArgumentException('Unknown options: ' . implode(', ', $unknown));
+		}
+
+		if ($refuseOff !== null) {
+			throw new InvalidArgumentException($refuseOff);
+		}
+
+		$update = array();
+
+		if (array_key_exists('alias', $values)) {
+			$alias = trim((string) $values['alias']);
+
+			if ($alias !== '' && !preg_match('/^[A-Za-z0-9_]{1,45}$/', $alias)) {
+				throw new InvalidArgumentException("Not a plain name of at most 45 characters: $alias");
+			}
+
+			$update['ALIAS'] = $alias === '' ? null : $alias;
+		}
+
+		if (array_key_exists('active', $values)) {
+			$update['IS_ACTIVE'] = $values['active'] ? 1 : 0;
+		}
+
+		if (array_key_exists('read_only', $values)) {
+			$update['IS_READ_ONLY'] = $values['read_only'] ? 1 : 0;
+		}
+
+		return $update;
+	}
+
+	// UPDATE of a row of a metadata table: table and column names come from
+	// the code above, never from the caller
+	private function update($table, $id, array $values) {
+		try {
+			foreach ($values as $column => $value) {
+				$stmt = $this->db()->prepare("UPDATE t:$table SET $column = " . ($value === null ? "NULL" : ":value") . " WHERE ID = :id");
+				$stmt->bindTable($table, $table);
+
+				if ($value !== null) {
+					$stmt->bindParam(":value", $values[$column], is_int($value) ? KPDO::TYPE_INTEGER : KPDO::TYPE_VARCHAR);
+				}
+
+				$stmt->bindParam(":id", $id, KPDO::TYPE_INTEGER);
+				$stmt->execute();
+			}
+		} catch (KPDOException $e) {
+			throw new RuntimeException("$table can't be written (" . implode(', ', array_keys($values)) . "): run tools/upgrade.php --apply. " . $e->getMessage(), 0, $e);
+		}
+
+		$this->reload();
 	}
 
 	private function findRow($name, $module) {
@@ -293,6 +549,16 @@ final class SchemaRepository {
 		foreach ($candidates as $row) {
 			if (strcasecmp($row['NAME'], $name) === 0) {
 				return $row;
+			}
+		}
+
+		foreach (array(true, false) as $exact) {
+			foreach ($candidates as $row) {
+				$alias = (string) $this->value($row, 'ALIAS');
+
+				if ($alias !== '' && ($exact ? $alias === $name : strcasecmp($alias, $name) === 0)) {
+					return $row;
+				}
 			}
 		}
 
@@ -325,6 +591,8 @@ final class SchemaRepository {
 		return new TableSchema($this, array(
 			'id'          => $row['ID'],
 			'name'        => $row['NAME'],
+			'alias'       => (string) $this->value($row, 'ALIAS'),
+			'active'      => self::isFrameworkTable($row['NAME']) || (!self::flagOff($row) && (!$database || $this->databaseActive($database))),
 			'database_id' => $row['DATABASE_ID'],
 			'module_id'   => $row['MODULE_ID'],
 			'module'      => (string) $row['MODULE'],
@@ -377,6 +645,7 @@ final class SchemaRepository {
 		$type = self::parseDbType($column['type']);
 
 		return new FieldSchema(array(
+			'type_rules'     => $this->typeRules($type['type'], $type['length'], $meta),
 			'name'           => $column['field'],
 			'type'           => $type['type'],
 			'db_type'        => $column['type'],
@@ -398,10 +667,12 @@ final class SchemaRepository {
 		$attribute = (int) $meta['ATTRIBUTE'];
 		$type = strtoupper((string) $meta['TYPE_NAME']);
 		$param = (string) $meta['TYPE_PARAM'];
+		$kpdoType = defined('KPDO::TYPE_' . $type) ? $type : KPDO::TYPE_VARCHAR;
 
 		return new FieldSchema(array(
+			'type_rules'     => $this->typeRules($kpdoType, ctype_digit($param) ? (int) $param : null, $meta),
 			'name'           => $meta['NAME'],
-			'type'           => defined('KPDO::TYPE_' . $type) ? $type : KPDO::TYPE_VARCHAR,
+			'type'           => $kpdoType,
 			'length'         => ctype_digit($param) ? (int) $param : null,
 			'nullable'       => !($attribute & KPDO::NOT_NULL),
 			'primary_key'    => (bool) ($attribute & KPDO::PRIMARY_KEY),

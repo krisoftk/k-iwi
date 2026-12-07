@@ -8,6 +8,8 @@ final class TableSchema {
 	private $repository;
 	private $id;
 	private $name;
+	private $alias;
+	private $active;
 	private $databaseId;
 	private $moduleId;
 	private $module;
@@ -17,7 +19,9 @@ final class TableSchema {
 	private $readOnly;
 
 	/**
-	 * $data: id, name, database_id, module_id, module (name, '' if none),
+	 * $data: id, name, alias ('' if none), active (the table and its
+	 * connection aren't turned off), database_id, module_id, module (name, ''
+	 * if none),
 	 * exists (false when the table is registered but the database doesn't
 	 * have it: the fields then come from krs_fields only), read_only (the
 	 * table or its connection is marked IS_READ_ONLY).
@@ -26,6 +30,8 @@ final class TableSchema {
 		$this->repository = $repository;
 		$this->id         = (int) $data['id'];
 		$this->name       = (string) $data['name'];
+		$this->alias      = isset($data['alias']) ? (string) $data['alias'] : '';
+		$this->active     = !array_key_exists('active', $data) || !empty($data['active']);
 		$this->databaseId = (int) $data['database_id'];
 		$this->moduleId   = (int) $data['module_id'];
 		$this->module     = (string) $data['module'];
@@ -44,6 +50,18 @@ final class TableSchema {
 
 	public function getName() {
 		return $this->name;
+	}
+
+	// the other name SchemaRepository::table() finds it by (krs_tables.ALIAS),
+	// '' if none
+	public function getAlias() {
+		return $this->alias;
+	}
+
+	// false: the table or its connection is turned off (IS_ACTIVE = 0 in
+	// krs_tables or krs_databases): the ORM refuses it
+	public function isActive() {
+		return $this->active;
 	}
 
 	public function getDatabaseId() {
