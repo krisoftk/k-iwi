@@ -27,6 +27,14 @@
  * MySQL/MariaDB, DB2 for IBM i), so the same code runs on either. Rows are
  * plain arrays, as everywhere else in K-iwi.
  *
+ * Tables per tenant (one set of tables for each company, customer...: see
+ * SchemaRepository): the queries of forTenant($tenant) use that tenant's
+ * tables; the other tables are the same for everybody and can be joined to
+ * them, on the same server:
+ *
+ *   $orm = $this->orm->forTenant($companyId);
+ *   $items = $orm->query('items i')->join('krs_users u', 'u.ID', 'i.USER_ID')->get();
+ *
  * It doesn't check permissions: that's the controller's job (ACCESS and
  * $this->user->can_run()), as with the models.
  *
@@ -35,6 +43,7 @@
 final class Orm {
 	private $registry;
 	private $tables = array();
+	private $tenant = null;
 
 	public function __construct($registry) {
 		$this->registry = $registry;
@@ -49,13 +58,37 @@ final class Orm {
 	 */
 	public function table($name, $module = null) {
 		$schema = $this->schemaOf($name, $module, false);
-		$key = $schema->getId();
+		$key = $schema->getId() . '|' . $schema->getTenant();
 
 		if (!isset($this->tables[$key]) || $this->tables[$key]->getSchema() !== $schema) {
 			$this->tables[$key] = new OrmTable($this, $schema);
 		}
 
 		return $this->tables[$key];
+	}
+
+	/**
+	 * The same ORM, for the tables of the tenant $tenant (letters, digits
+	 * and _: a company ID...). Without it a table per tenant is refused.
+	 * OrmException if $tenant isn't valid.
+	 *
+	 * @return Orm
+	 */
+	public function forTenant($tenant) {
+		if (!SchemaRepository::isTenant($tenant)) {
+			throw new OrmException("Not a tenant (letters, digits and _, at most 32): " . (is_scalar($tenant) ? $tenant : gettype($tenant)));
+		}
+
+		$orm = clone $this;
+		$orm->tenant = (string) $tenant;
+		$orm->tables = array();
+
+		return $orm;
+	}
+
+	// the tenant of forTenant(), null if none
+	public function getTenant() {
+		return $this->tenant;
 	}
 
 	/**
@@ -67,6 +100,18 @@ final class Orm {
 	 */
 	public function query($table, $module = null) {
 		return new OrmQuery($this, $table, $module);
+	}
+
+	/**
+	 * An expression with values from PHP in place of its ?: for select(),
+	 * where(), orderBy(), update()... (see OrmExpr). The values are bound.
+	 *
+	 *   $this->orm->query('stock')->where('ID', $id)->update(array('QTY' => $this->orm->expr('QTY - ?', $used)));
+	 *
+	 * @return OrmExpr
+	 */
+	public function expr($text, ...$values) {
+		return new OrmExpr($text, $values);
 	}
 
 	/**
@@ -130,20 +175,25 @@ final class Orm {
 
 	/**
 	 * The schema of an active registered table; with $module, among the
-	 * module's tables (and, if $fallback, then among all).
+	 * module's tables (and, if $fallback, then among all). A table per
+	 * tenant: the one of the tenant of forTenant().
 	 *
 	 * @return TableSchema
 	 */
 	public function schemaOf($name, $module = null, $fallback = true) {
 		$repository = $this->registry->get('schema');
-		$schema = $repository->table($name, $module);
+		$schema = $repository->table($name, $module, $this->tenant);
 
 		if (!$schema && $module !== null && $fallback) {
-			$schema = $repository->table($name);
+			$schema = $repository->table($name, null, $this->tenant);
 		}
 
 		if (!$schema) {
 			throw new OrmException("Table not registered: $name");
+		}
+
+		if ($schema->isPerTenant() && $schema->getTenant() === null) {
+			throw new OrmException("{$schema->getRegisteredName()} is a table per tenant: \$this->orm->forTenant(...)");
 		}
 
 		if (!$schema->isActive()) {

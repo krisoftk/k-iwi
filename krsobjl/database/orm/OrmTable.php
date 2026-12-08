@@ -55,8 +55,13 @@ final class OrmTable {
 			throw new OrmException("Alias not allowed: $alias");
 		}
 
-		// by ID: the name could be another table's alias
-		return $this->orm->query($this->getName() . ($alias !== null ? ' ' . $alias : ''), $this->schema->getModule() !== '' ? $this->schema->getModule() : null);
+		// by its registered name: the name could be another table's alias; a
+		// table per tenant ({tenant} in the name) by its alias, or "t"
+		if ($alias === null && $this->schema->isPerTenant()) {
+			$alias = $this->schema->getAlias() !== '' ? $this->schema->getAlias() : 't';
+		}
+
+		return $this->orm->query($this->schema->getRegisteredName() . ($alias !== null ? ' ' . $alias : ''), $this->schema->getModule() !== '' ? $this->schema->getModule() : null);
 	}
 
 	// ------------------------------------------------------------------ reading
@@ -182,7 +187,7 @@ final class OrmTable {
 
 		$table = $this;
 
-		return $this->orm->transaction($this->getName(), function () use ($table, $canonical) {
+		return $this->orm->transaction($this->schema->getRegisteredName(), function () use ($table, $canonical) {
 			$keys = array();
 
 			foreach ($canonical as $row) {
@@ -222,7 +227,7 @@ final class OrmTable {
 	public function write(array $row) {
 		$connection = $this->connection();
 		$dialect = $this->orm->dialect($this->schema);
-		$compiler = new OrmCompiler($dialect, $this->schema->getDatabaseId());
+		$compiler = new OrmCompiler($dialect, $this->schema);
 
 		$columns = $values = array();
 

@@ -20,16 +20,14 @@
  * Tables: a name or alias of krs_tables, optionally followed by the name
  * the query calls it ('orders o', 'orders AS o'; without one, the name as
  * written). All the tables of a query, its subqueries included, must be on
- * the same database (the same krs_databases row): OrmException otherwise.
+ * the same server (see OrmCompiler::tableSql()): OrmException otherwise.
  *
  * Expressions (select, conditions, order, group): columns, numbers, texts,
- * + - * /, and only these functions, each written in the SQL of the
- * database: UPPER, LOWER, TRIM, CONCAT, LENGTH (characters), SUBSTR,
- * COALESCE, ABS, ROUND, YEAR, MONTH, DAY, TODAY() (the date), NOW() (date and
- * time), and the aggregates COUNT(*), COUNT([DISTINCT] x), SUM, AVG, MIN,
- * MAX. See OrmParser. Every name is checked against the tables of the query;
- * a column in more than one table needs its alias. Conditions: see
- * OrmConditions.
+ * NULL, + - * /, CASE, IF(), CAST(), and only the functions of
+ * OrmCompiler::$functions, each written in the SQL of the database. See
+ * OrmParser. Values from PHP inside an expression: Orm::expr() (OrmExpr).
+ * Every name is checked against the tables of the query; a column in more
+ * than one table needs its alias. Conditions: see OrmConditions.
  *
  * Rows come back as arrays, output name => value: the column's name, or
  * the name given with AS (needed for anything that isn't a column).
@@ -99,7 +97,12 @@ final class OrmQuery extends OrmConditions {
 	 * join('lines l', array('l.ORDER_ID' => 'o.ID', 'l.YEAR' => 'o.YEAR')), or,
 	 * with no columns, the reference between the two tables (krs_fields
 	 * REF_TABLE/REF_FIELD, see SchemaRepository::setFieldMetadata()), when
-	 * there's exactly one between $table and the tables already in the query.
+	 * there's exactly one between $table and the tables already in the query,
+	 * or any conditions (those of where(), see OrmConditions):
+	 *
+	 *   join('types t', function ($on) {
+	 *       $on->whereColumn('t.ID', 'p.TYPE_ID')->where('t.TABLE_NAME', 'MACHINES');
+	 *   })
 	 */
 	public function join($table, $left = null, $right = null) {
 		return $this->addJoin('INNER', $table, $left, $right, func_num_args());
@@ -135,8 +138,9 @@ final class OrmQuery extends OrmConditions {
 
 	/**
 	 * 'NAME', 'o.DATE DESC, ID', 'N DESC' (a select item),
-	 * array('DATE' => 'DESC', 'ID' => 'ASC'), array('DATE', 'ID'). Adds to
-	 * the order given before; null or '' add nothing.
+	 * array('DATE' => 'DESC', 'ID' => 'ASC'), array('DATE', 'ID'), an
+	 * OrmExpr ($orm->expr('ABS(PRICE - ?)', $target)). Adds to the order
+	 * given before; null or '' add nothing.
 	 */
 	public function orderBy(...$items) {
 		foreach ($items as $item) {
@@ -144,7 +148,7 @@ final class OrmQuery extends OrmConditions {
 				continue;
 			}
 
-			if (is_string($item)) {
+			if (is_string($item) || $item instanceof OrmExpr) {
 				foreach (OrmParser::orderItems($item) as $parsed) {
 					$this->order[] = $parsed;
 				}
@@ -368,22 +372,36 @@ final class OrmQuery extends OrmConditions {
 	 * conditions, after validating the values (OrmValidationException, see
 	 * FieldSchema::validate()). One table only: no join, order, limit (a
 	 * condition with a subquery instead). Returns the number of rows changed.
+	 *
+	 * A value can be an expression on the row's columns, which isn't
+	 * validated: array('QTY' => $orm->expr('QTY + ?', $qty), 'CLOSED' => 1).
 	 */
 	public function update(array $values) {
 		$schema = $this->writable('update');
 
 		$row = array();
+		$expressions = array();
 
 		foreach ($values as $name => $value) {
 			$field = $schema->getField($name);
+
+			if ($value instanceof OrmExpr) {
+				if (!$field) {
+					throw new OrmException("No column $name in {$schema->getName()}");
+				}
+
+				$expressions[$field->getName()] = $value;
+				continue;
+			}
+
 			$row[$field ? $field->getName() : $name] = $value;
 		}
 
-		if (!$row) {
+		if (!$row && !$expressions) {
 			return 0;
 		}
 
-		$errors = $schema->validate($row, false);
+		$errors = $row ? $schema->validate($row, false) : array();
 
 		if ($errors) {
 			throw new OrmValidationException($schema->getName(), $errors);
@@ -396,6 +414,10 @@ final class OrmQuery extends OrmConditions {
 		foreach ($row as $name => $value) {
 			$field = $schema->getField($name);
 			$set[] = $dialect->quote($field->getName()) . ' = ' . ($value === null ? 'NULL' : $compiler->bind($value, $field->getType()));
+		}
+
+		foreach ($expressions as $name => $expression) {
+			$set[] = $dialect->quote($name) . ' = ' . $compiler->expr(OrmParser::expression($expression))['sql'];
 		}
 
 		return $this->runWrite($compiler, 'UPDATE ' . $dialect->quote($schema->getName()) . ' SET ' . implode(', ', $set));
@@ -495,6 +517,16 @@ final class OrmQuery extends OrmConditions {
 
 		$on = null;
 
+		// conditions: an OrmConditions given to the function
+		if ($args === 2 && $left instanceof Closure) {
+			$conditions = new OrmConditions($this->orm, 'AND');
+			call_user_func($left, $conditions);
+
+			$this->joins[] = array('type' => $type, 'table' => $name, 'alias' => $alias, 'on' => null, 'conditions' => $conditions);
+
+			return $this;
+		}
+
 		if ($args === 2 && is_array($left)) {
 			$on = $left;
 		} elseif ($args >= 3) {
@@ -521,7 +553,7 @@ final class OrmQuery extends OrmConditions {
 			}
 		}
 
-		$this->joins[] = array('type' => $type, 'table' => $name, 'alias' => $alias, 'on' => $pairs);
+		$this->joins[] = array('type' => $type, 'table' => $name, 'alias' => $alias, 'on' => $pairs, 'conditions' => null);
 
 		return $this;
 	}
@@ -536,25 +568,37 @@ final class OrmQuery extends OrmConditions {
 	 */
 	private function build(?OrmCompiler $parent = null) {
 		$schema = $this->schemaOf($this->table);
-		$compiler = $parent ? $parent->child($schema) : new OrmCompiler($this->orm->dialect($schema), $schema->getDatabaseId());
+		$compiler = $parent ? $parent->child($schema) : new OrmCompiler($this->orm->dialect($schema), $schema);
 		$dialect = $compiler->getDialect();
 
 		$compiler->addTable($schema, $this->alias, $dialect->quote($this->alias));
-		$from = 'FROM ' . $dialect->quote($schema->getName()) . ' AS ' . $dialect->quote($this->alias);
+		$from = 'FROM ' . $compiler->tableSql($schema) . ' AS ' . $dialect->quote($this->alias);
 
 		foreach ($this->joins as $join) {
 			$joined = $this->schemaOf($join['table']);
-			$pairs = $join['on'] !== null ? $join['on'] : $this->referencePairs($compiler, $join['alias'], $joined);
 
-			$compiler->addTable($joined, $join['alias'], $dialect->quote($join['alias']));
+			if ($join['conditions'] !== null) {
+				$compiler->addTable($joined, $join['alias'], $dialect->quote($join['alias']));
+				$condition = $join['conditions']->compileConditions($compiler);
 
-			$on = array();
+				if ($condition === null) {
+					throw new OrmException("join({$join['table']}): no conditions");
+				}
 
-			foreach ($pairs as $pair) {
-				$on[] = $compiler->expr($pair[0])['sql'] . ' = ' . $compiler->expr($pair[1])['sql'];
+				$on = array($condition);
+			} else {
+				$pairs = $join['on'] !== null ? $join['on'] : $this->referencePairs($compiler, $join['alias'], $joined);
+
+				$compiler->addTable($joined, $join['alias'], $dialect->quote($join['alias']));
+
+				$on = array();
+
+				foreach ($pairs as $pair) {
+					$on[] = $compiler->expr($pair[0])['sql'] . ' = ' . $compiler->expr($pair[1])['sql'];
+				}
 			}
 
-			$from .= ' ' . $join['type'] . ' JOIN ' . $dialect->quote($joined->getName()) . ' AS ' . $dialect->quote($join['alias']) . ' ON ' . implode(' AND ', $on);
+			$from .= ' ' . $join['type'] . ' JOIN ' . $compiler->tableSql($joined) . ' AS ' . $dialect->quote($join['alias']) . ' ON ' . implode(' AND ', $on);
 		}
 
 		$where = $this->compileConditions($compiler);
@@ -742,7 +786,7 @@ final class OrmQuery extends OrmConditions {
 			return null;
 		}
 
-		if (strcasecmp($reference['table'], $table->getName()) !== 0 && ($table->getAlias() === '' || strcasecmp($reference['table'], $table->getAlias()) !== 0)) {
+		if (strcasecmp($reference['table'], $table->getRegisteredName()) !== 0 && ($table->getAlias() === '' || strcasecmp($reference['table'], $table->getAlias()) !== 0)) {
 			return null;
 		}
 
@@ -810,7 +854,7 @@ final class OrmQuery extends OrmConditions {
 	// the columns qualified with the table's own name: not every database
 	// takes an alias in an UPDATE or a DELETE
 	private function writeCompiler(TableSchema $schema) {
-		$compiler = new OrmCompiler($this->orm->dialect($schema), $schema->getDatabaseId());
+		$compiler = new OrmCompiler($this->orm->dialect($schema), $schema);
 		$compiler->addTable($schema, $this->alias, $compiler->getDialect()->quote($schema->getName()));
 
 		return $compiler;
@@ -846,13 +890,20 @@ final class OrmQuery extends OrmConditions {
 		return $stmt;
 	}
 
-	// 'name', 'name alias', 'name AS alias' => array(name, alias)
+	// 'name', 'name alias', 'name AS alias' => array(name, alias); a name
+	// with {tenant} (a table per tenant by its registered name) needs an alias
 	private static function tableSpec($text) {
-		if (!is_string($text) || !preg_match('/^\s*([A-Za-z0-9_$#@]+)(?:\s+(?:AS\s+)?([A-Za-z_$#@][A-Za-z0-9_$#@]*))?\s*$/i', $text, $match) || (isset($match[2]) && strcasecmp($match[2], 'AS') === 0)) {
+		if (!is_string($text) || !preg_match('/^\s*((?:[A-Za-z0-9_$#@]|\{tenant\})+)(?:\s+(?:AS\s+)?([A-Za-z_$#@][A-Za-z0-9_$#@]*))?\s*$/i', $text, $match) || (isset($match[2]) && strcasecmp($match[2], 'AS') === 0)) {
 			throw new OrmException("Table not understood: " . (is_string($text) ? $text : gettype($text)) . " (name, or name and alias)");
 		}
 
-		return array($match[1], isset($match[2]) && $match[2] !== '' ? $match[2] : $match[1]);
+		$alias = isset($match[2]) && $match[2] !== '' ? $match[2] : $match[1];
+
+		if (SchemaRepository::hasTenant($alias)) {
+			throw new OrmException("{$match[1]}: give it an alias, or use the alias of the table");
+		}
+
+		return array($match[1], $alias);
 	}
 }
 ?>

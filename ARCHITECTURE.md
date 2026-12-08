@@ -204,7 +204,8 @@ The standard layout, which the generator also produces:
   shared params `:pN` + dialect + db id), resolves `alias.COL` / unique `COL` (then outer scopes), select aliases in
   order/group/having, whitelisted functions (`$functions`), aggregates only in select/having/order, select items must be
   grouped (checked via column refs), output names unique (bare `*` dedups: first table wins), every table on the same
-  `DATABASE_ID` (`OrmException` naming both). Conditions: = <> < <= > >= LIKE/NOT LIKE (+ dialect ESCAPE '\'), IN/NOT
+  server (`TableSchema::getServer()`: type|ip|port|user|dialect; `OrmException` naming both); `tableSql()` qualifies a
+  table with its database (`getSchemaName()`) when it isn't the main table's (query runs on the main table's connection). Conditions: = <> < <= > >= LIKE/NOT LIKE (+ dialect ESCAPE '\'), IN/NOT
   IN, BETWEEN, CONTAINS/STARTS WITH/ENDS WITH (value escaped), null → IS [NOT] NULL, subquery value (one column, no
   order/limit). Update/delete qualify columns with the table name (no alias in UPDATE/DELETE).
   `OrmDialect::get('mysql'|'db2i')`: `quote`, `call` (function translation), `arithmetic`, `likeEscape`, `select($parts,
@@ -231,6 +232,26 @@ The standard layout, which the generator also produces:
 
 ## Security model
 
+- **Query language, point 2 (2.0)**: `OrmParser` adds `NULL`, `?` (values of an `OrmExpr`, node `val`), `CASE` (searched
+  and simple, node `case`), `IF(c, a, b)` (→ case), `CAST(x AS INTEGER|BIGINT|DECIMAL(p,s)|VARCHAR(n)|CHAR(n)|DATE|TIME|
+  TIMESTAMP)` (node `cast`, `OrmDialect::cast()`; MySQL SIGNED/CHAR/DATETIME), and conditions (`OrmParser::boolean()`:
+  cmp, isnull, like, in, between, and/or/not; `(` tried as an expression first, then as a group). Keywords (AND OR NOT IS
+  IN LIKE BETWEEN CASE WHEN THEN ELSE END AS DISTINCT) are never columns. `OrmCompiler::boolean()` compiles them (LIKE
+  with dialect ESCAPE; number vs non-numeric text literal refused). `OrmConditions::where($text|OrmExpr)` one-arg = whole
+  condition (`t` = 'bool'); value may be an `OrmExpr` (= <> < <= > >= only). `join($t, Closure)` = ON from an
+  `OrmConditions`. `Orm::expr($text, ...$values)` → `OrmExpr` (scalars/null; count of `?` checked), accepted wherever a
+  text is (select/order/group/where/having/value/pluck) and as `update()` value (not validated). New functions:
+  IFNULL (→ COALESCE), NULLIF, GREATEST/LEAST (db2i scalar MAX/MIN), FLOOR, CEIL (db2i CEILING), MOD, HOUR, MINUTE,
+  SECOND, DATE, ADD_DAYS/ADD_MONTHS/ADD_SECONDS (MySQL DATE_ADD INTERVAL; db2i `(d + (n) DAYS)`), DAYS_BETWEEN (DATEDIFF;
+  DAYS() difference), SECONDS_BETWEEN (TIMESTAMPDIFF(SECOND); DAYS*86400 + MIDNIGHT_SECONDS difference).
+- **Tables per tenant (2.0)**: `{tenant}` (`SchemaRepository::TENANT`) in `krs_tables.NAME` (`app_{tenant}_items`) or in
+  `krs_databases.NAME` (`shop_{tenant}`, one db/library per tenant). `SchemaRepository::table($n, $module, $tenant)`:
+  TableSchema per (ID, tenant), `getName()` = physical name, `getRegisteredName()` = with {tenant}, `isPerTenant()`,
+  `getTenant()` (null = template: no connection, columns from krs_fields only), `getSchemaName()`, `getServer()`.
+  `connection($id, $tenant)` opens the tenant db (cached per id|tenant); `isTenant()` = `[A-Za-z0-9_]{1,32}`.
+  `Orm::forTenant($t)` → cloned Orm; `schemaOf()` refuses a per-tenant table without tenant. `OrmQuery::tableSpec()`
+  accepts `{tenant}` names only with an alias; `OrmTable::query()` uses the registered name (alias or `t`).
+  Import Tables accepts `{tenant}` once in table/db names; the generator refuses per-tenant tables (`error_table_tenant`).
 - **Authentication** (`krsobjl/authentication/auth.php`, `krsobjl/system/user.php`): bcrypt passwords
   (old salted sha1 hashes are upgraded on login), login lockout via `krs_login_attempts`, PIN/RFID login,
   API keys. `User` holds details + groups.

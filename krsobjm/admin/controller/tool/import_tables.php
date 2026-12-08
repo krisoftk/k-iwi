@@ -115,6 +115,11 @@ class ControllerAdminToolImportTables extends Controller {
 			}
 		}
 
+		// one database per tenant: {tenant} once in the name (shop_{tenant})
+		if (!isset($this->error['name_database']) && !self::tenantName($this->request->post['name'], '/^[A-Za-z0-9_$]+$/')) {
+			$this->error['name_database'] = $this->language->get('error_name_tenant');
+		}
+
 		// krs_databases.PASSWORD: the password or env:NAME / file:/path
 		if (isset($this->request->post['password']) && utf8_strlen($this->request->post['password']) > 255) {
 			$this->error['password'] = $this->language->get('error_password');
@@ -130,10 +135,24 @@ class ControllerAdminToolImportTables extends Controller {
 		return empty($this->error);
 	}
 
+	// $name matches $pattern once {tenant} (at most one) is taken out
+	private static function tenantName($name, $pattern) {
+		if (!is_string($name) || substr_count($name, SchemaRepository::TENANT) > 1) {
+			return false;
+		}
+
+		$plain = str_replace(SchemaRepository::TENANT, '', $name);
+
+		return $plain === '' ? false : (bool) preg_match($pattern, $plain);
+	}
+
 	private function validateFormTable() {
-		// the name goes unquoted into the generator's DESCRIBE and into the
-		// names of the generated classes and files: only a plain SQL identifier
-		if (!preg_match('/^[A-Za-z0-9_]{1,32}$/', $this->request->post['name'])) {
+		// the name goes unquoted into DESCRIBE and into the names of the
+		// generated classes and files: only a plain SQL identifier, with
+		// {tenant} at most once for a table per tenant (app_{tenant}_items)
+		$name = $this->request->post['name'];
+
+		if (!is_string($name) || utf8_strlen($name) > 45 || !self::tenantName($name, '/^[A-Za-z0-9_]{1,32}$/')) {
 			$this->error['name_table'] = $this->language->get('error_name');
 		}
 

@@ -15,6 +15,10 @@
  *   ->where(array('STATUS' => 'open', 'TOTAL >=' => 100))
  *   ->where('CUSTOMER_ID IN', $subquery)         an OrmQuery selecting one column
  *   ->whereColumn('o.TOTAL >', 'o.PAID')         compares two expressions
+ *   ->where("o.TOTAL > o.PAID OR o.NOTE IS NULL")  a whole condition (see
+ *                                                OrmParser): texts in it are bound
+ *   ->where($orm->expr('o.TOTAL > ? * o.QTY', $price))   with values from PHP
+ *   ->where('o.TOTAL >', $orm->expr('o.PAID * ?', 2))    an expression as the value
  *   ->whereAny(function ($q) { $q->where(...)->where(...); })   ( ... OR ... )
  *   ->whereAll(function ($q) { ... })            ( ... AND ... ), e.g. inside whereAny()
  *   ->whereNot(function ($q) { ... })            NOT ( ... AND ... )
@@ -38,8 +42,14 @@ class OrmConditions {
 
 	public function where($condition, $value = null) {
 		if (func_num_args() === 1) {
+			if (is_string($condition) || $condition instanceof OrmExpr) {
+				$this->conditions[] = array('t' => 'bool', 'expr' => OrmParser::boolean($condition));
+
+				return $this;
+			}
+
 			if (!is_array($condition)) {
-				throw new OrmException("where() with one argument takes an array of condition => value");
+				throw new OrmException("where() with one argument takes a condition, or an array of condition => value");
 			}
 
 			foreach ($condition as $text => $item) {
@@ -134,7 +144,7 @@ class OrmConditions {
 	}
 
 	private static function checkValue($value) {
-		if ($value === null || is_scalar($value) || $value instanceof OrmQuery) {
+		if ($value === null || is_scalar($value) || $value instanceof OrmQuery || $value instanceof OrmExpr) {
 			return;
 		}
 
@@ -148,7 +158,7 @@ class OrmConditions {
 			return;
 		}
 
-		throw new OrmException("Values of conditions: null, scalars, lists of scalars or an OrmQuery, not " . gettype($value));
+		throw new OrmException("Values of conditions: null, scalars, lists of scalars, an OrmQuery or an OrmExpr, not " . gettype($value));
 	}
 }
 ?>

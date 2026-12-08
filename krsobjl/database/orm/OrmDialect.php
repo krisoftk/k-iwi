@@ -52,7 +52,27 @@ abstract class OrmDialect {
 			return "$name(*)";
 		}
 
+		if ($name === 'IFNULL') {
+			$name = 'COALESCE';
+		}
+
 		return $name . '(' . ($distinct ? 'DISTINCT ' : '') . implode(', ', self::sqls($args)) . ')';
+	}
+
+	/**
+	 * CAST($sql AS $type): INTEGER, BIGINT, DECIMAL ($length = precision,
+	 * $scale), VARCHAR and CHAR ($length), DATE, TIME, TIMESTAMP.
+	 */
+	public function cast($sql, $type, $length, $scale) {
+		switch ($type) {
+			case 'DECIMAL':
+				return "CAST($sql AS DECIMAL(" . (int) $length . ', ' . (int) $scale . '))';
+			case 'VARCHAR':
+			case 'CHAR':
+				return "CAST($sql AS $type(" . (int) $length . '))';
+		}
+
+		return "CAST($sql AS $type)";
 	}
 
 	// a + b, a / b...: $left and $right as for call()
@@ -143,9 +163,35 @@ final class OrmMysqlDialect extends OrmDialect {
 				return 'CURRENT_DATE';
 			case 'NOW':
 				return 'CURRENT_TIMESTAMP';
+			case 'ADD_DAYS':
+			case 'ADD_MONTHS':
+			case 'ADD_SECONDS':
+				$units = array('ADD_DAYS' => 'DAY', 'ADD_MONTHS' => 'MONTH', 'ADD_SECONDS' => 'SECOND');
+
+				return 'DATE_ADD(' . $args[0]['sql'] . ', INTERVAL ' . $args[1]['sql'] . ' ' . $units[$name] . ')';
+			case 'DAYS_BETWEEN':
+				return 'DATEDIFF(' . $args[1]['sql'] . ', ' . $args[0]['sql'] . ')';
+			case 'SECONDS_BETWEEN':
+				return 'TIMESTAMPDIFF(SECOND, ' . $args[0]['sql'] . ', ' . $args[1]['sql'] . ')';
 		}
 
 		return parent::call($name, $args, $distinct, $star);
+	}
+
+	// MySQL casts to SIGNED, CHAR and DATETIME
+	public function cast($sql, $type, $length, $scale) {
+		switch ($type) {
+			case 'INTEGER':
+			case 'BIGINT':
+				return "CAST($sql AS SIGNED)";
+			case 'VARCHAR':
+			case 'CHAR':
+				return "CAST($sql AS CHAR(" . (int) $length . '))';
+			case 'TIMESTAMP':
+				return "CAST($sql AS DATETIME)";
+		}
+
+		return parent::cast($sql, $type, $length, $scale);
 	}
 
 	// a single backslash, written as MySQL reads a string
@@ -198,6 +244,24 @@ final class OrmDb2iDialect extends OrmDialect {
 			case 'ROUND':
 				// the number of decimals isn't optional
 				return 'ROUND(' . $args[0]['sql'] . ', ' . (isset($args[1]) ? $args[1]['sql'] : '0') . ')';
+			case 'GREATEST':
+			case 'LEAST':
+				// the scalar MAX and MIN, which take two or more arguments
+				return ($name === 'GREATEST' ? 'MAX' : 'MIN') . '(' . implode(', ', self::sqls($args)) . ')';
+			case 'CEIL':
+				return 'CEILING(' . $args[0]['sql'] . ')';
+			case 'ADD_DAYS':
+			case 'ADD_MONTHS':
+			case 'ADD_SECONDS':
+				// a labelled duration: (expression) DAYS
+				$units = array('ADD_DAYS' => 'DAYS', 'ADD_MONTHS' => 'MONTHS', 'ADD_SECONDS' => 'SECONDS');
+
+				return '(' . $args[0]['sql'] . ' + (' . $args[1]['sql'] . ') ' . $units[$name] . ')';
+			case 'DAYS_BETWEEN':
+				return '(DAYS(' . $args[1]['sql'] . ') - DAYS(' . $args[0]['sql'] . '))';
+			case 'SECONDS_BETWEEN':
+				// exact (TIMESTAMPDIFF() of DB2 estimates)
+				return '((DAYS(' . $args[1]['sql'] . ') - DAYS(' . $args[0]['sql'] . ')) * 86400 + MIDNIGHT_SECONDS(' . $args[1]['sql'] . ') - MIDNIGHT_SECONDS(' . $args[0]['sql'] . '))';
 			case 'AVG':
 				// the average of whole numbers is a whole number here, a
 				// decimal one on MySQL

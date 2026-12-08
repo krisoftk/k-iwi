@@ -107,7 +107,19 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
     IBM i (7.1 and later) through ODBC, declared on the connection
     (`krs_databases.DIALECT`, Admin > Tools > Import Tables, or
     `setDatabaseOptions()`). All the tables of a query must be on the same
-    database (see [Queries](#queries)).
+    server (see [Queries](#queries)).
+  - Queries: joins on any conditions (`join('types t', function ($on) {
+    ... })`), whole conditions (`where("o.TOTAL > o.PAID OR o.NOTE IS
+    NULL")`), `CASE`, `IF()`, `CAST()`, more functions (`IFNULL`, `NULLIF`,
+    `GREATEST`, `LEAST`, `FLOOR`, `CEIL`, `MOD`, `DATE`, `HOUR`, `MINUTE`,
+    `SECOND`, `ADD_DAYS`, `ADD_MONTHS`, `ADD_SECONDS`, `DAYS_BETWEEN`,
+    `SECONDS_BETWEEN`), values from PHP in an expression
+    (`$this->orm->expr('QTY + ?', $qty)`), `update()` with expressions.
+  - Tables per tenant: the same tables once for each company or customer,
+    side by side (`app_{tenant}_items`) or one database per tenant
+    (`shop_{tenant}`), registered once; `$this->orm->forTenant($id)` reads
+    and writes the tenant's tables, joined to the common ones (see
+    [Tables per tenant](#tables-per-tenant)).
   - ODBC: `limit()` of the statements works (it did nothing), `query()` of
     the connection works (it always failed), `fetchAll()` gives the rows in
     the style asked.
@@ -599,7 +611,7 @@ primary key, or column => value when it has more columns.
 
 #### Queries
 
-`$this->orm->query()` reads any number of tables, of the same database,
+`$this->orm->query()` reads any number of tables, of the same server,
 with joins, groups and aggregates, still without SQL. The model asks for
 what it needs; the ORM writes the SQL of the database the tables are on, so
 the same model works on MySQL/MariaDB and on DB2 for IBM i:
@@ -629,9 +641,22 @@ $vip = $this->orm->query('customers')->select('ID')->where('VIP', 1);
 $this->orm->query('orders')->where('CUSTOMER_ID IN', $vip)->get();
 $this->orm->query('orders o')->whereNotExists($this->orm->query('lines l')->whereColumn('l.ORDER_ID', 'o.ID'))->get();
 
+$this->orm->query('items i')
+	->leftJoin('types t', function ($on) {             // any conditions
+		$on->whereColumn('t.CODE', 'i.TYPE')->where('t.TABLE_NAME', 'ITEMS');
+	})
+	->select("i.CODE", "CASE WHEN i.QTY > 0 THEN 'yes' ELSE 'no' END AS AVAILABLE", 'IFNULL(t.LABEL, i.TYPE) AS TYPE')
+	->where("i.QTY < i.MIN_QTY OR i.NOTE IS NOT NULL")  // a whole condition
+	->where($this->orm->expr('i.PRICE * ? > i.MAX_PRICE', $rate))   // values from PHP: ?
+	->get();
+
 $this->orm->query('orders')->where('STATUS', 'draft')->where('DATE <', $limit)->delete();   // rows deleted
 $this->orm->query('orders')->where('ID', $id)->update(array('STATUS' => 'paid'));           // validated
 $this->orm->query('stock')->where('ITEM_ID', $item)->decrement('QTY', 2);
+$this->orm->query('lines')->where('ID', $id)->update(array(
+	'RECEIVED' => $this->orm->expr('RECEIVED + ?', $qty),  // an expression: not validated
+	'CLOSED'   => 1,
+));
 
 $ids = $this->orm->table('lines')->insertMany($rows);          // all validated first, then all or none
 
@@ -646,29 +671,56 @@ $this->orm->transaction('orders', function ($orm) use ($order, $lines) {
   `NOT IN`, `BETWEEN`, `NOT BETWEEN`, `CONTAINS`, `STARTS WITH`, `ENDS WITH`
   (with these three, `%` and `_` in the value are plain characters).
   `whereAny()`, `whereAll()`, `whereNot()` group them; `whereColumn()`
-  compares two columns; a value can be a subquery selecting one column.
+  compares two columns; a value can be a subquery selecting one column, or
+  an expression (`$this->orm->expr(...)`). `where()` with only a text takes
+  a whole condition: comparisons, `IS [NOT] NULL`, `[NOT] LIKE`,
+  `[NOT] IN (...)`, `[NOT] BETWEEN ... AND ...`, joined with `AND`, `OR`,
+  `NOT` and parentheses; so does `having()`, with aggregates. The texts
+  written in it are bound like the other values.
+- **Joins**: `join('t x', 'x.ID', 'o.X_ID')`, a list of column pairs,
+  nothing (the registered reference), or a function receiving the
+  conditions of the `ON`, written as those of `where()`.
 - **Expressions**: columns (`alias.NAME`, or `NAME` when only one table
-  has it), numbers, texts in single quotes, `+ - * /` and these functions,
-  each written in the SQL of the database: `UPPER`, `LOWER`, `TRIM`,
-  `CONCAT`, `LENGTH` (characters), `SUBSTR`, `COALESCE`, `ABS`, `ROUND`,
-  `YEAR`, `MONTH`, `DAY`, `TODAY()`, `NOW()`, and `COUNT(*)`,
+  has it), numbers, texts in single quotes, `NULL`, `+ - * /`,
+  `CASE WHEN ... THEN ... [ELSE ...] END` (also `CASE x WHEN ...`),
+  `IF(condition, a, b)`, `CAST(x AS INTEGER | BIGINT | DECIMAL(p, s) |
+  VARCHAR(n) | CHAR(n) | DATE | TIME | TIMESTAMP)` and these functions, each
+  written in the SQL of the database: `UPPER`, `LOWER`, `TRIM`, `CONCAT`,
+  `LENGTH` (characters), `SUBSTR`, `COALESCE`, `IFNULL`, `NULLIF`,
+  `GREATEST`, `LEAST`, `ABS`, `ROUND`, `FLOOR`, `CEIL`, `MOD`, `YEAR`,
+  `MONTH`, `DAY`, `HOUR`, `MINUTE`, `SECOND`, `DATE`, `TODAY()`, `NOW()`,
+  `ADD_DAYS(d, n)`, `ADD_MONTHS(d, n)`, `ADD_SECONDS(t, n)`,
+  `DAYS_BETWEEN(from, to)`, `SECONDS_BETWEEN(from, to)`, and `COUNT(*)`,
   `COUNT([DISTINCT] x)`, `SUM`, `AVG`, `MIN`, `MAX`. Nothing else: no SQL
   of one database written by hand, and nothing the caller writes reaches
-  the SQL without being checked.
+  the SQL without being checked. The words of the language (`AND`, `OR`,
+  `NOT`, `IS`, `IN`, `LIKE`, `BETWEEN`, `CASE`, `WHEN`, `THEN`, `ELSE`,
+  `END`, `AS`, `DISTINCT`, `NULL`) can't be column names in an expression.
+  A number compared with a text that isn't one throws `OrmException` (DB2
+  refuses it).
+- **Values from PHP**: `$this->orm->expr($text, ...$values)` puts each
+  value in place of a `?` of the expression, bound: in `select()` (with
+  `AS`), `where()`, `having()`, `orderBy()`, `groupBy()` and as a value of
+  `update()`. As many values as `?`, or `OrmException`.
 - **Rows**: output name => value. What isn't a column needs a name (`AS`);
   two items with the same name throw `OrmException`. Without `select()`,
   all the columns of all the tables (a name repeated in a joined table:
   the first table's).
 - **Groups**: what's selected is either in `groupBy()` or an aggregate,
   as DB2 requires: MySQL would otherwise give any row's value.
-- **One database per query**: all the tables of a query, its subqueries
-  included, must be on the same `krs_databases` row (`OrmException`
-  otherwise, naming the tables and the connections). The tables of one
-  module can be on different databases: each query stays on one.
+- **One server per query**: all the tables of a query, its subqueries
+  included, must be on connections of `krs_databases` with the same driver,
+  host, port, user and dialect (`OrmException` otherwise, naming the tables
+  and the connections). The query runs on the connection of its first
+  table; a table of another database of that server is written with its
+  database (`shop_3.items`). The tables of one module can be on different
+  servers: each query stays on one.
 - **Changes by condition**: `update()`, `increment()`, `delete()` work on
   one table, without joins, order or limit (a condition with a subquery
   instead). Without conditions they refuse, unless `allRows()` is called
-  first.
+  first. A value of `update()` can be an expression on the row's columns
+  (`$this->orm->expr('QTY - ?', $used)`): the other values are validated,
+  the expressions aren't.
 - **Transactions**: `$this->orm->transaction($table, $work)` commits if
   `$work` returns and rolls back if it throws; on the connection of
   `$table` only. Inside a transaction already open, `$work` just runs in it.
@@ -690,10 +742,51 @@ On DB2 for IBM i the ORM writes SQL that works from 7.1 on: pages are made
 with `ROW_NUMBER()` (`OFFSET ... FETCH` came with 7.1 TR11), the first
 rows with `FETCH FIRST n ROWS ONLY`; `CHAR` columns come back without the
 blanks that fill them, as on MySQL; the average of whole numbers and their
-division keep the decimals, as on MySQL. Names are written in double quotes,
+division keep the decimals, as on MySQL; `GREATEST`/`LEAST` are the scalar
+`MAX`/`MIN`, dates move with labelled durations (`+ (n) DAYS`), and
+`SECONDS_BETWEEN` is exact (`DAYS` and `MIDNIGHT_SECONDS`, not the estimate
+of `TIMESTAMPDIFF`). Functions of MySQL only (`GROUP_CONCAT`, `RAND`...)
+aren't in the list. Names are written in double quotes,
 so they must be registered as the system has them (usually in capitals).
 DB2 can't describe its tables to K-iwi yet: their columns come from
 `krs_fields`.
+
+#### Tables per tenant
+
+When an application keeps the same tables once for each company, customer
+or shop (the tenant), they are registered once, with `{tenant}` where the
+tenant goes:
+
+- tables side by side in one database: the table name, `app_{tenant}_items`
+  (`app_1_items`, `app_2_items`...);
+- one database per tenant (a library on IBM i): the database name of the
+  connection, `shop_{tenant}` (`shop_1`, `shop_2`...), the tables keeping
+  their names.
+
+Admin > Tools > Import Tables takes `{tenant}` (once) in both names. An
+alias (`setTableOptions('app_{tenant}_items', array('alias' => 'items'))`)
+gives the table a name without it. The queries then name the tenant:
+
+```php
+$orm = $this->orm->forTenant($companyId);            // letters, digits and _
+$items = $orm->query('items i')
+	->join('krs_users u', 'u.ID', 'i.USER_ID')         // a common table: same for everybody
+	->where('i.QTY >', 0)
+	->get();
+$orm->table('items')->insert($row);                  // into the tenant's table
+```
+
+- Without `forTenant()` a table per tenant throws `OrmException`: no query
+  can reach a tenant's data by mistake. The tenant goes into the names only
+  after it's checked (letters, digits and `_`, at most 32).
+- The tables of everybody (the framework's, the registries shared by the
+  tenants) and the tenant's ones can be in the same query, on the same
+  server: with one database per tenant the ORM writes `shop_3.items`.
+- The columns are those of the tenant's table, described on it; the
+  metadata of `krs_fields` (references, validation) are the same for every
+  tenant. `$this->schema->table('items', null, $tenant)` gives the
+  structure; without the tenant, only the template (`isPerTenant()`).
+- The generator doesn't write modules for tables per tenant yet.
 
 ## ZIP, spreadsheets and PDF
 

@@ -21,13 +21,31 @@ final class OrmCompiler {
 		'LENGTH'   => array(1, 1, KPDO::TYPE_INTEGER, false),
 		'SUBSTR'   => array(2, 3, KPDO::TYPE_VARCHAR, false),
 		'COALESCE' => array(2, -1, 'arg', false),
+		'IFNULL'   => array(2, 2, 'arg', false),
+		'NULLIF'   => array(2, 2, 'arg', false),
+		'GREATEST' => array(2, -1, 'arg', false),
+		'LEAST'    => array(2, -1, 'arg', false),
 		'ABS'      => array(1, 1, 'arg', false),
 		'ROUND'    => array(1, 2, 'arg', false),
+		'FLOOR'    => array(1, 1, 'arg', false),
+		'CEIL'     => array(1, 1, 'arg', false),
+		'MOD'      => array(2, 2, 'arg', false),
 		'YEAR'     => array(1, 1, KPDO::TYPE_INTEGER, false),
 		'MONTH'    => array(1, 1, KPDO::TYPE_INTEGER, false),
 		'DAY'      => array(1, 1, KPDO::TYPE_INTEGER, false),
+		'HOUR'     => array(1, 1, KPDO::TYPE_INTEGER, false),
+		'MINUTE'   => array(1, 1, KPDO::TYPE_INTEGER, false),
+		'SECOND'   => array(1, 1, KPDO::TYPE_INTEGER, false),
+		'DATE'     => array(1, 1, KPDO::TYPE_DATE, false),
 		'TODAY'    => array(0, 0, KPDO::TYPE_DATE, false),
 		'NOW'      => array(0, 0, KPDO::TYPE_TIMESTAMP, false),
+		// a date or timestamp plus a number of days, months, seconds
+		'ADD_DAYS'    => array(2, 2, 'arg', false),
+		'ADD_MONTHS'  => array(2, 2, 'arg', false),
+		'ADD_SECONDS' => array(2, 2, 'arg', false),
+		// from the first date (timestamp) to the second, in whole days (seconds)
+		'DAYS_BETWEEN'    => array(2, 2, KPDO::TYPE_INTEGER, false),
+		'SECONDS_BETWEEN' => array(2, 2, KPDO::TYPE_BIGINT, false),
 		'COUNT'    => array(1, 1, KPDO::TYPE_INTEGER, true),
 		'SUM'      => array(1, 1, 'arg', true),
 		'AVG'      => array(1, 1, KPDO::TYPE_DECIMAL, true),
@@ -38,12 +56,12 @@ final class OrmCompiler {
 	private static $numericTypes = array(KPDO::TYPE_SMALLINT, KPDO::TYPE_INTEGER, KPDO::TYPE_BIGINT, KPDO::TYPE_DECIMAL, KPDO::TYPE_REAL, KPDO::TYPE_FLOAT, KPDO::TYPE_DOUBLE, KPDO::TYPE_BOOLEAN);
 
 	private $dialect;
-	private $databaseId;
 	private $params;
 	private $parent;
 
-	// the first table of the query, for the messages
-	private $mainTable;
+	// the table the query runs on (its connection), the outer query's in a
+	// subquery
+	private $main;
 
 	// lower-case alias => array('alias' => ..., 'schema' => TableSchema, 'sql' => qualifier)
 	private $tables = array();
@@ -51,12 +69,12 @@ final class OrmCompiler {
 	// lower-case output name => compiled select item (order, group, having)
 	private $items = array();
 
-	public function __construct(OrmDialect $dialect, $databaseId, ?OrmCompiler $parent = null) {
+	// $main: the table whose connection runs the query
+	public function __construct(OrmDialect $dialect, TableSchema $main, ?OrmCompiler $parent = null) {
 		$this->dialect = $dialect;
-		$this->databaseId = (int) $databaseId;
 		$this->parent = $parent;
 		$this->params = $parent ? $parent->params : new ArrayObject();
-		$this->mainTable = $parent ? $parent->mainTable : null;
+		$this->main = $parent ? $parent->main : $main;
 	}
 
 	public function getDialect() {
@@ -65,9 +83,9 @@ final class OrmCompiler {
 
 	// a compiler for a subquery: the names of this query stay visible
 	public function child(TableSchema $schema) {
-		$this->sameDatabase($schema);
+		$this->sameServer($schema);
 
-		return new OrmCompiler($this->dialect, $this->databaseId, $this);
+		return new OrmCompiler($this->dialect, $this->main, $this);
 	}
 
 	/**
@@ -76,7 +94,7 @@ final class OrmCompiler {
 	 * UPDATE or a DELETE).
 	 */
 	public function addTable(TableSchema $schema, $alias, $qualifier) {
-		$this->sameDatabase($schema);
+		$this->sameServer($schema);
 
 		$key = strtolower($alias);
 
@@ -85,6 +103,28 @@ final class OrmCompiler {
 		}
 
 		$this->tables[$key] = array('alias' => $alias, 'schema' => $schema, 'sql' => $qualifier);
+	}
+
+	/**
+	 * The name of a table in the FROM: the table alone when it's in the
+	 * database the query runs on, else with its database (MySQL) or library
+	 * (IBM i): a table per tenant in the tenant's database, joined to the
+	 * tables of everybody.
+	 */
+	public function tableSql(TableSchema $schema) {
+		$this->sameServer($schema);
+
+		$name = $this->dialect->quote($schema->getName());
+
+		if ($schema->getDatabaseId() === $this->main->getDatabaseId() && $schema->getSchemaName() === $this->main->getSchemaName()) {
+			return $name;
+		}
+
+		if ($schema->getSchemaName() === '') {
+			throw new OrmException("{$schema->getName()}: its connection doesn't name its database, so it can't be used with {$this->main->getName()}");
+		}
+
+		return $this->dialect->quote($schema->getSchemaName()) . '.' . $name;
 	}
 
 	// the tables, in the order they were added
@@ -194,9 +234,151 @@ final class OrmCompiler {
 
 			case 'fn':
 				return $this->call($node, $aggregates, $aliases);
+
+			case 'null':
+				return array('sql' => 'NULL', 'type' => null, 'agg' => false, 'field' => null, 'refs' => array());
+
+			case 'val':
+				return $this->value($node['v']);
+
+			case 'case':
+				$sql = 'CASE';
+				$type = null;
+				$agg = false;
+				$refs = array();
+				$branches = $node['w'];
+
+				if ($node['e'] !== null) {
+					$branches[] = array(null, $node['e']);
+				}
+
+				foreach ($branches as $branch) {
+					if ($branch[0] !== null) {
+						$condition = $this->boolean($branch[0], $aggregates, $aliases);
+						$agg = $agg || $condition['agg'];
+						$refs = array_merge($refs, $condition['refs']);
+					}
+
+					$result = $this->expr($branch[1], $aggregates, $aliases);
+					$sql .= $branch[0] !== null ? ' WHEN ' . $condition['sql'] . ' THEN ' . $result['sql'] : ' ELSE ' . $result['sql'];
+					$type = $type === null ? $result['type'] : $type;
+					$agg = $agg || $result['agg'];
+					$refs = array_merge($refs, $result['refs']);
+				}
+
+				return array('sql' => $sql . ' END', 'type' => $type, 'agg' => $agg, 'field' => null, 'refs' => $refs);
+
+			case 'cast':
+				$operand = $this->expr($node['e'], $aggregates, $aliases);
+				$types = array('INTEGER' => KPDO::TYPE_INTEGER, 'BIGINT' => KPDO::TYPE_BIGINT, 'DECIMAL' => KPDO::TYPE_DECIMAL, 'VARCHAR' => KPDO::TYPE_VARCHAR, 'CHAR' => KPDO::TYPE_CHAR, 'DATE' => KPDO::TYPE_DATE, 'TIME' => KPDO::TYPE_TIME, 'TIMESTAMP' => KPDO::TYPE_TIMESTAMP);
+
+				return array('sql' => $this->dialect->cast($operand['sql'], $node['t'], $node['p'], $node['s']), 'type' => $types[$node['t']], 'agg' => $operand['agg'], 'field' => null, 'refs' => $operand['refs']);
 		}
 
 		throw new OrmException("Expression not understood");
+	}
+
+	// a value of an OrmExpr: bound with the type of what it is
+	private function value($value) {
+		if ($value === null) {
+			return array('sql' => 'NULL', 'type' => null, 'agg' => false, 'field' => null, 'refs' => array());
+		}
+
+		$type = is_bool($value) || is_int($value) ? KPDO::TYPE_INTEGER : (is_float($value) ? KPDO::TYPE_DECIMAL : KPDO::TYPE_VARCHAR);
+
+		return array('sql' => $this->bind($value, $type), 'type' => $type, 'agg' => false, 'field' => null, 'refs' => array());
+	}
+
+	/**
+	 * A condition of OrmParser::boolean() (also inside CASE and IF):
+	 * array('sql' => ..., 'agg' => ..., 'refs' => ...).
+	 */
+	public function boolean(array $node, $aggregates = false, $aliases = false) {
+		$parts = array();
+
+		switch ($node['k']) {
+			case 'and':
+			case 'or':
+				$sqls = array();
+
+				foreach ($node['items'] as $item) {
+					$parts[] = $compiled = $this->boolean($item, $aggregates, $aliases);
+					$sqls[] = $compiled['sql'];
+				}
+
+				$sql = '(' . implode(' ' . strtoupper($node['k']) . ' ', $sqls) . ')';
+				break;
+
+			case 'not':
+				$parts[] = $compiled = $this->boolean($node['e'], $aggregates, $aliases);
+				$sql = 'NOT (' . $compiled['sql'] . ')';
+				break;
+
+			case 'cmp':
+				$parts[] = $left = $this->expr($node['l'], $aggregates, $aliases);
+				$parts[] = $right = $this->expr($node['r'], $aggregates, $aliases);
+				$this->comparable($left, $right, $node['l'], $node['r']);
+				$sql = $left['sql'] . ' ' . $node['o'] . ' ' . $right['sql'];
+				break;
+
+			case 'isnull':
+				$parts[] = $operand = $this->expr($node['e'], $aggregates, $aliases);
+				$sql = $operand['sql'] . ($node['not'] ? ' IS NOT NULL' : ' IS NULL');
+				break;
+
+			case 'like':
+				$parts[] = $operand = $this->expr($node['e'], $aggregates, $aliases);
+				$parts[] = $pattern = $this->expr($node['p'], $aggregates, $aliases);
+				$sql = $operand['sql'] . ($node['not'] ? ' NOT LIKE ' : ' LIKE ') . $pattern['sql'] . $this->dialect->likeEscape();
+				break;
+
+			case 'in':
+				$parts[] = $operand = $this->expr($node['e'], $aggregates, $aliases);
+				$sqls = array();
+
+				foreach ($node['list'] as $i => $item) {
+					$parts[] = $compiled = $this->expr($item, $aggregates, $aliases);
+					$this->comparable($operand, $compiled, $node['e'], $item);
+					$sqls[] = $compiled['sql'];
+				}
+
+				$sql = $operand['sql'] . ($node['not'] ? ' NOT IN (' : ' IN (') . implode(', ', $sqls) . ')';
+				break;
+
+			case 'between':
+				$parts[] = $operand = $this->expr($node['e'], $aggregates, $aliases);
+				$parts[] = $low = $this->expr($node['lo'], $aggregates, $aliases);
+				$parts[] = $high = $this->expr($node['hi'], $aggregates, $aliases);
+				$this->comparable($operand, $low, $node['e'], $node['lo']);
+				$this->comparable($operand, $high, $node['e'], $node['hi']);
+				$sql = $operand['sql'] . ($node['not'] ? ' NOT BETWEEN ' : ' BETWEEN ') . $low['sql'] . ' AND ' . $high['sql'];
+				break;
+
+			default:
+				throw new OrmException("Condition not understood");
+		}
+
+		$agg = false;
+		$refs = array();
+
+		foreach ($parts as $part) {
+			$agg = $agg || $part['agg'];
+			$refs = array_merge($refs, $part['refs']);
+		}
+
+		return array('sql' => $sql, 'agg' => $agg, 'refs' => $refs);
+	}
+
+	// a number compared with a text that isn't one: DB2 refuses it, MySQL
+	// answers something; refused here for both
+	private function comparable(array $left, array $right, array $leftNode, array $rightNode) {
+		foreach (array(array($left, $rightNode), array($right, $leftNode)) as $pair) {
+			list($compiled, $other) = $pair;
+
+			if (self::isNumericType($compiled['type']) && in_array($other['k'], array('str', 'val'), true) && is_string($other['v']) && !is_numeric(trim($other['v']))) {
+				throw new OrmException(($compiled['field'] ? $compiled['field']->getName() : 'A number') . " compared with the text '{$other['v']}'");
+			}
+		}
 	}
 
 	private function call(array $node, $aggregates, $aliases) {
@@ -329,7 +511,21 @@ final class OrmCompiler {
 
 				return $left['sql'] . ' ' . $condition['op'] . ' ' . $right['sql'];
 
+			case 'bool':
+				return $this->boolean($condition['expr'], $having, $having)['sql'];
+
 			case 'cmp':
+				if ($condition['value'] instanceof OrmExpr) {
+					if (!in_array($condition['op'], array('=', '<>', '<', '<=', '>', '>='), true)) {
+						throw new OrmException("An expression can only be compared with = <> < <= > >=, not {$condition['op']}");
+					}
+
+					$left = $this->expr($condition['expr'], $having, $having);
+					$right = $this->expr(OrmParser::expression($condition['value']), $having, $having);
+
+					return $left['sql'] . ' ' . $condition['op'] . ' ' . $right['sql'];
+				}
+
 				return $this->comparison($this->expr($condition['expr'], $having, $having), $condition['op'], $condition['value']);
 		}
 
@@ -430,13 +626,12 @@ final class OrmCompiler {
 
 	// ------------------------------------------------------------------ internals
 
-	private function sameDatabase(TableSchema $schema) {
-		if ($this->mainTable === null) {
-			$this->mainTable = $schema->getName();
-		}
-
-		if ($schema->getDatabaseId() !== $this->databaseId) {
-			throw new OrmException("{$schema->getName()} is on connection #{$schema->getDatabaseId()} of krs_databases, {$this->mainTable} on #{$this->databaseId}: the tables of a query must be on the same database");
+	// the tables of a query are on the same server, reached as the same user
+	// (connections of krs_databases with the same driver, host, port, user
+	// and dialect): the databases of the tenants and the common one
+	private function sameServer(TableSchema $schema) {
+		if ($schema->getServer() !== $this->main->getServer()) {
+			throw new OrmException("{$schema->getName()} is on connection #{$schema->getDatabaseId()} of krs_databases, {$this->main->getName()} on #{$this->main->getDatabaseId()}: the tables of a query must be on the same server (driver, host, port, user)");
 		}
 	}
 }

@@ -41,6 +41,7 @@ $_['error_fields_key_delete'] = "Hai selezionato la cancellazione, per questa op
 $_['error_fields_insert']     = "Hai selezionato l'inserimento e l'aggiornamento, per questa opzione è obbligatorio selezionare almeno un campo da usare come input";
 $_['error_fields_search']     = "Hai selezionato la visualizzazione del pannello di ricerca, per questa opzione è obbligatorio selezionare almeno un campo da usare come input";
 $_['error_table_schema'] = "Lo schema non riesce a descrivere questa tabella, oppure un'altra tabella registrata ha lo stesso nome (il codice generato non saprebbe distinguerle).";
+$_['error_table_tenant'] = "È una tabella per tenant ({tenant} nel suo nome o in quello del suo database): il generatore non scrive ancora codice per queste tabelle.";
 $_['error_table_name'] = "Il nome della tabella deve iniziare con una lettera o un underscore e contenere solo lettere, cifre e underscore.";
 $_['error_fields_unknown'] = "I campi non corrispondono alle colonne della tabella: seleziona di nuovo la tabella.";
 $_['error_no_primary_key'] = "Inserimento, aggiornamento e cancellazione trovano la riga dalla chiave primaria: questa tabella non ne ha.";

@@ -3,6 +3,12 @@
  * A table registered in krs_tables, as SchemaRepository describes it: where
  * it is (module, connection of krs_databases) and its columns (FieldSchema),
  * in the order of the table.
+ *
+ * A table per tenant (a company, a customer...: {tenant} in its registered
+ * name, app_{tenant}_items, or in the database name of its connection,
+ * shop_{tenant}) is one TableSchema per tenant, with the names filled in
+ * (SchemaRepository::table($name, $module, $tenant)); without a tenant it's
+ * the template: no connection, and the columns of krs_fields only.
  */
 final class TableSchema {
 	private $repository;
@@ -17,6 +23,11 @@ final class TableSchema {
 	private $fieldsByLowerName = array();
 	private $exists;
 	private $readOnly;
+	private $registeredName;
+	private $tenant;
+	private $perTenant;
+	private $schemaName;
+	private $server;
 
 	/**
 	 * $data: id, name, alias ('' if none), active (the table and its
@@ -24,7 +35,10 @@ final class TableSchema {
 	 * if none),
 	 * exists (false when the table is registered but the database doesn't
 	 * have it: the fields then come from krs_fields only), read_only (the
-	 * table or its connection is marked IS_READ_ONLY).
+	 * table or its connection is marked IS_READ_ONLY); for the tables per
+	 * tenant: registered_name (with {tenant}), per_tenant, tenant (null for
+	 * the template); schema_name (the database of the connection, the tenant
+	 * filled in), server (what makes two connections the same server).
 	 */
 	public function __construct(SchemaRepository $repository, array $data, array $fields) {
 		$this->repository = $repository;
@@ -37,6 +51,11 @@ final class TableSchema {
 		$this->module     = (string) $data['module'];
 		$this->exists     = !empty($data['exists']);
 		$this->readOnly   = !empty($data['read_only']);
+		$this->registeredName = isset($data['registered_name']) ? (string) $data['registered_name'] : $this->name;
+		$this->perTenant  = !empty($data['per_tenant']);
+		$this->tenant     = isset($data['tenant']) ? (string) $data['tenant'] : null;
+		$this->schemaName = isset($data['schema_name']) ? (string) $data['schema_name'] : '';
+		$this->server     = isset($data['server']) ? (string) $data['server'] : '#' . $this->databaseId;
 
 		foreach ($fields as $field) {
 			$this->fields[$field->getName()] = $field;
@@ -48,8 +67,36 @@ final class TableSchema {
 		return $this->id;
 	}
 
+	// the name in the database: for a table per tenant, the tenant's
 	public function getName() {
 		return $this->name;
+	}
+
+	// the name in krs_tables: for a table per tenant, with {tenant}
+	public function getRegisteredName() {
+		return $this->registeredName;
+	}
+
+	// {tenant} in the name of the table or of its connection's database
+	public function isPerTenant() {
+		return $this->perTenant;
+	}
+
+	// the tenant of a table per tenant, null for the template and the others
+	public function getTenant() {
+		return $this->tenant;
+	}
+
+	// the database (MySQL) or library (IBM i) the table is in: the name of its
+	// connection in krs_databases, the tenant filled in
+	public function getSchemaName() {
+		return $this->schemaName;
+	}
+
+	// equal for the tables whose connections reach the same server as the
+	// same user: one query can use them all (see OrmCompiler)
+	public function getServer() {
+		return $this->server;
 	}
 
 	// the other name SchemaRepository::table() finds it by (krs_tables.ALIAS),
@@ -89,9 +136,14 @@ final class TableSchema {
 	}
 
 	// the KPDO connection the table lives on (krs_databases), shared by all
-	// the tables of the same database during the request
+	// the tables of the same database during the request; null for the
+	// template of a table per tenant
 	public function getConnection() {
-		return $this->repository->connection($this->databaseId);
+		if ($this->perTenant && $this->tenant === null) {
+			return null;
+		}
+
+		return $this->repository->connection($this->databaseId, $this->tenant);
 	}
 
 	/**

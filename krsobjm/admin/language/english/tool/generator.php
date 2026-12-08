@@ -32,6 +32,7 @@ $_['error_fields_key_delete'] = 'You selected delete: this option requires at le
 $_['error_fields_insert'] = 'You selected insert and update: this option requires at least one field to be used as input';
 $_['error_fields_search'] = 'You selected the search panel: this option requires at least one field to be used as input';
 $_['error_table_schema'] = 'The schema can\'t describe this table, or another registered table has the same name (the generated code couldn\'t tell them apart).';
+$_['error_table_tenant'] = 'This is a table per tenant ({tenant} in its name or in its database\'s): the generator doesn\'t write code for those yet.';
 $_['error_table_name'] = 'The table name must start with a letter or an underscore and contain only letters, digits and underscores.';
 $_['error_fields_unknown'] = 'The fields don\'t match the columns of the table: select the table again.';
 $_['error_no_primary_key'] = 'Insert, update and delete find the row by its primary key: this table has none.';

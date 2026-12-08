@@ -21,7 +21,8 @@ $_['tab_table'] 			= 'Inserisci Tabella';
 $_['text_success']			= 'Inserimento avvenuto correttamente';
 
 $_['error_type'] 			= 'Campo obbligatorio (Max 32 caratteri)';
-$_['error_name'] 			= 'Campo obbligatorio: lettere, numeri e _ (max 32 caratteri)';
+$_['error_name'] 			= 'Campo obbligatorio: lettere, numeri e _ (max 32 caratteri); {tenant} una volta per una tabella per tenant (app_{tenant}_articoli)';
+$_['error_name_tenant'] 	= 'Lettere, numeri, _ e $; {tenant} una volta per un database per tenant (negozio_{tenant})';
 $_['error_ip'] 				= 'Campo obbligatorio (Max 32 caratteri)';
 $_['error_username'] 		= 'Campo obbligatorio (Max 32 caratteri)';
 $_['error_database_id'] 	= 'Seleziona un database';

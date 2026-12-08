@@ -110,6 +110,13 @@ class ModelAdminToolGenerator extends Model {
 			return null;
 		}
 
+		// the generated code reads the table with $this->orm->table(): a
+		// table per tenant needs forTenant(), which the generator doesn't write
+		if ($schema->isPerTenant()) {
+			$error = array('table_id', 'error_table_tenant');
+			return null;
+		}
+
 		if (!$this->plainName($schema->getName())) {
 			$error = array('table_id', 'error_table_name');
 			return null;

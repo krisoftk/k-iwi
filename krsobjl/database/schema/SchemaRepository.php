@@ -30,11 +30,25 @@
  * The framework's own tables (krs_*) and its own connection are always
  * active, whatever IS_ACTIVE says: the framework can't work without them.
  *
+ * Tables per tenant (since 2.0): the same tables once for each company,
+ * customer... A table is per tenant when {tenant} is in its name
+ * (krs_tables.NAME app_{tenant}_items: tables side by side in one database)
+ * or in the database name of its connection (krs_databases.NAME
+ * shop_{tenant}: one database, or library on IBM i, for each tenant). It's
+ * registered once, best with an alias (items); table('items', null, '3')
+ * is then app_3_items, or items in shop_3. A tenant is letters, digits and
+ * _ (see isTenant()). The columns are described on the tenant's table;
+ * table('items') without a tenant is the template (TableSchema::isPerTenant()):
+ * no connection, the columns of krs_fields only.
+ *
  * Available as $this->schema in controllers and models. Nothing is read until
  * it's used; the list of tables, every described table and every connection
  * are then kept for the rest of the request (reload() starts over).
  */
 final class SchemaRepository {
+	// in krs_tables.NAME or krs_databases.NAME: the place of the tenant
+	const TENANT = '{tenant}';
+
 	private $registry;
 	private $rows = null;
 	private $databases = null;
@@ -52,20 +66,50 @@ final class SchemaRepository {
 	 * an alias), optionally only among the tables of $module. null if there's
 	 * none. An inactive table is returned too: see TableSchema::isActive().
 	 *
+	 * $tenant: for a table per tenant, the tenant's table (null: the
+	 * template); ignored for the other tables. InvalidArgumentException if
+	 * it isn't a tenant (see isTenant()).
+	 *
 	 * @return TableSchema|null
 	 */
-	public function table($name, $module = null) {
+	public function table($name, $module = null, $tenant = null) {
 		$row = $this->findRow((string) $name, $module);
 
 		if (!$row) {
 			return null;
 		}
 
-		if (!isset($this->tables[$row['ID']])) {
-			$this->tables[$row['ID']] = $this->build($row);
+		$tenant = $this->rowPerTenant($row) ? self::tenant($tenant) : null;
+		$key = $row['ID'] . ($tenant !== null ? '|' . $tenant : '');
+
+		if (!isset($this->tables[$key])) {
+			$this->tables[$key] = $this->build($row, $tenant);
 		}
 
-		return $this->tables[$row['ID']];
+		return $this->tables[$key];
+	}
+
+	// a valid tenant: letters, digits and _, at most 32
+	public static function isTenant($tenant) {
+		return (is_string($tenant) || is_int($tenant)) && preg_match('/^[A-Za-z0-9_]{1,32}$/', (string) $tenant) === 1;
+	}
+
+	// {tenant} in a name of krs_tables or krs_databases
+	public static function hasTenant($name) {
+		return strpos((string) $name, self::TENANT) !== false;
+	}
+
+	// $tenant as a string, null for null; InvalidArgumentException if invalid
+	private static function tenant($tenant) {
+		if ($tenant === null) {
+			return null;
+		}
+
+		if (!self::isTenant($tenant)) {
+			throw new InvalidArgumentException("Not a tenant (letters, digits and _, at most 32): " . (is_scalar($tenant) ? $tenant : gettype($tenant)));
+		}
+
+		return (string) $tenant;
 	}
 
 	public function hasTable($name, $module = null) {
@@ -98,23 +142,28 @@ final class SchemaRepository {
 	 * UtilityDB::connectionPassword()); one that can't be resolved throws
 	 * KPDOException, as a failed connection does.
 	 *
+	 * A row with {tenant} in its database name (one database per tenant)
+	 * needs $tenant: the connection to that tenant's database, null without.
+	 *
 	 * @return KPDO|null
 	 */
-	public function connection($databaseId) {
+	public function connection($databaseId, $tenant = null) {
 		$databaseId = (int) $databaseId;
-
-		if (array_key_exists($databaseId, $this->connections)) {
-			return $this->connections[$databaseId];
-		}
-
 		$databases = $this->databases();
 		$row = isset($databases[$databaseId]) ? $databases[$databaseId] : null;
+		$perTenant = $row && self::hasTenant($row['NAME']);
+		$tenant = $perTenant ? self::tenant($tenant) : null;
+		$key = $databaseId . ($tenant !== null ? '|' . $tenant : '');
 
-		if (!$row || !$this->databaseActive($row)) {
-			return $this->connections[$databaseId] = null;
+		if (array_key_exists($key, $this->connections)) {
+			return $this->connections[$key];
 		}
 
-		return $this->connections[$databaseId] = $this->isFrameworkDatabase($row) ? $this->db() : new KPDO($row['TYPE'], $row['IP'], $row['PORT'], $row['USERNAME'], UtilityDB::connectionPassword($row), $row['NAME']);
+		if (!$row || !$this->databaseActive($row) || ($perTenant && $tenant === null)) {
+			return $this->connections[$key] = null;
+		}
+
+		return $this->connections[$key] = $this->isFrameworkDatabase($row) ? $this->db() : new KPDO($row['TYPE'], $row['IP'], $row['PORT'], $row['USERNAME'], UtilityDB::connectionPassword($row), self::fill($row['NAME'], $tenant));
 	}
 
 	/**
@@ -170,10 +219,10 @@ final class SchemaRepository {
 	 *
 	 * @return KPDO|null
 	 */
-	public function connectionFor($name, $module = null) {
+	public function connectionFor($name, $module = null, $tenant = null) {
 		$row = $this->findRow((string) $name, $module);
 
-		return $row ? $this->connection($row['DATABASE_ID']) : null;
+		return $row ? $this->connection($row['DATABASE_ID'], $this->rowPerTenant($row) ? $tenant : null) : null;
 	}
 
 	// forget everything read so far (e.g. after registering or altering a table)
@@ -222,10 +271,12 @@ final class SchemaRepository {
 	 *
 	 * Checked before writing: the table and the column exist, the referred
 	 * table and column exist, the rules are known. Throws
-	 * InvalidArgumentException otherwise.
+	 * InvalidArgumentException otherwise. For a table per tenant the
+	 * metadata are the same for every tenant: $tenant names one whose table
+	 * has the column (the template knows only the columns of krs_fields).
 	 */
-	public function setFieldMetadata($table, $column, array $values, $module = null) {
-		$schema = $this->table($table, $module);
+	public function setFieldMetadata($table, $column, array $values, $module = null, $tenant = null) {
+		$schema = $this->table($table, $module, $tenant);
 
 		if (!$schema) {
 			throw new InvalidArgumentException("Table not registered: $table");
@@ -256,7 +307,7 @@ final class SchemaRepository {
 				throw new InvalidArgumentException("Table not registered: $refTable");
 			}
 
-			$refTable = $target->getName();
+			$refTable = $target->getRegisteredName();
 
 			if ($refField !== '') {
 				if (!$target->getField($refField)) {
@@ -608,9 +659,26 @@ final class SchemaRepository {
 		return null;
 	}
 
-	private function build($row) {
+	// {tenant} filled in
+	private static function fill($name, $tenant) {
+		return $tenant === null ? (string) $name : str_replace(self::TENANT, $tenant, (string) $name);
+	}
+
+	// {tenant} in the name of the table or of its connection's database
+	private function rowPerTenant($row) {
+		if (self::hasTenant($row['NAME'])) {
+			return true;
+		}
+
+		$databases = $this->databases();
+
+		return isset($databases[(int) $row['DATABASE_ID']]) && self::hasTenant($databases[(int) $row['DATABASE_ID']]['NAME']);
+	}
+
+	private function build($row, $tenant) {
+		$perTenant = $this->rowPerTenant($row);
 		$metadata = $this->metadata($row['ID']);
-		$columns = $this->describe($row);
+		$columns = $perTenant && $tenant === null ? null : $this->describe($row, $tenant);
 
 		$fields = array();
 
@@ -633,7 +701,12 @@ final class SchemaRepository {
 
 		return new TableSchema($this, array(
 			'id'          => $row['ID'],
-			'name'        => $row['NAME'],
+			'name'        => self::fill($row['NAME'], $tenant),
+			'registered_name' => $row['NAME'],
+			'per_tenant'  => $perTenant,
+			'tenant'      => $tenant,
+			'schema_name' => $database ? self::fill($database['NAME'], $tenant) : '',
+			'server'      => $database ? strtolower(implode('|', array(trim($database['TYPE']), trim($database['IP']), trim($database['PORT']), trim($database['USERNAME']), (string) $this->dialect($row['DATABASE_ID'])))) : '#' . $row['DATABASE_ID'],
 			'alias'       => (string) $this->value($row, 'ALIAS'),
 			'active'      => self::isFrameworkTable($row['NAME']) || (!self::flagOff($row) && (!$database || $this->databaseActive($database))),
 			'database_id' => $row['DATABASE_ID'],
@@ -662,21 +735,23 @@ final class SchemaRepository {
 	}
 
 	// the columns as the database reports them, null if it can't
-	private function describe($row) {
+	private function describe($row, $tenant) {
+		$name = self::fill($row['NAME'], $tenant);
+
 		// the name comes from krs_tables and goes into DESCRIBE as it is: only
 		// plain identifiers
-		if (!preg_match('/^[A-Za-z0-9_$]+$/', $row['NAME'])) {
+		if (!preg_match('/^[A-Za-z0-9_$]+$/', $name)) {
 			return null;
 		}
 
-		$connection = $this->connection($row['DATABASE_ID']);
+		$connection = $this->connection($row['DATABASE_ID'], $tenant);
 
 		if (!$connection) {
 			return null;
 		}
 
 		try {
-			$columns = $connection->describeTable($row['NAME']);
+			$columns = $connection->describeTable($name);
 		} catch (KPDOException $e) {
 			return null;
 		}
