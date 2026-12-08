@@ -184,12 +184,40 @@ The standard layout, which the generator also produces:
   → `OrmTable`: `find($key)`, `exists`, `findOne/findBy($where, $order, $limit, $offset)`, `findAll`, `count`,
   `insert` (returns key: auto-inc id / given PK / array for composite / null), `update($key,$row)` and `delete($key)`
   (rowCount), `parent($row,$col)` via REF_TABLE. Rows = assoc arrays. `$where`: `'COL [op]' => value` (ops whitelist;
-  null → IS [NOT] NULL; array → IN; empty IN → 1=0); identifiers validated against the schema and quoted with
-  `KPDO::quoteIdentifier()` (new in drivers: MySQL backticks, ODBC double quotes); table via `t:` (plain names only);
+  null → IS [NOT] NULL; array → IN; empty IN → 1=0); identifiers validated against the schema and quoted by the
+  connection's `OrmDialect` (MySQL backticks, DB2 double quotes; `KPDO::quoteIdentifier()` remains in the drivers);
   values bound (numeric columns as numbers, everything else as escaped strings, null inlined as NULL); non-numeric
-  value `=` numeric column → no match. Writes validated (`OrmValidationException::getErrors()`, `getMessages($language)`) and refused on
-  read-only tables (`OrmException`). No permission checks, no transaction helper (use the
-  connection's `beginTransaction()`/`commit()`/`rollBack()`).
+  value `=` numeric column → no match. Writes validated (`OrmValidationException::getErrors()`, `getMessages($language)`,
+  `getRow()` for `insertMany`) and refused on read-only tables (`OrmException`). No permission checks.
+  `OrmTable` now runs on `OrmQuery` (reads, update/delete by key) and writes inserts itself (`write()`, dialect quoting,
+  `OrmDialect::lastInsertId()`); `query($alias)`, `insertMany($rows)` (validate all, then `Orm::transaction`).
+- **Query builder (2.0)** (`orm/OrmQuery.php`, `OrmConditions.php`, `OrmParser.php`, `OrmCompiler.php`, `OrmDialect.php`):
+  `$this->orm->query('t [alias]' [, $module])` (module tables first, then all; `Orm::schemaOf()`). Chain: `select(...)`
+  (adds; `expr AS NAME`, `*`, `a.*`), `distinct`, `join/leftJoin($t, $l, $r | array l=>r | none = the one REF_TABLE
+  reference either way)`, `where($cond, $value)`/`where(array)`, `whereColumn`, `whereAny/whereAll/whereNot(fn)`,
+  `whereExists/whereNotExists($subquery)`, `groupBy`, `having`, `orderBy`, `limit`, `offset`, `forPage`, `allRows`.
+  Terminals: `get`, `first`, `value`, `pluck`, `count` (wraps when distinct/group), `exists`, `sum/avg/min/max`, `toSql`,
+  `update(array)` (validated), `increment/decrement`, `delete` (one table, no join/order/limit; refuse without
+  conditions unless `allRows()`). Compiled lazily at each terminal (query reusable, clone for count/value...).
+  `OrmParser`: tokenizer + recursive descent → node arrays (`col`, `star`, `num` inlined, `str` bound, `fn`, `op`, `neg`);
+  only `[A-Za-z_$#@]` identifiers, no quotes/comments/keywords. `OrmCompiler`: per query level (child for subqueries,
+  shared params `:pN` + dialect + db id), resolves `alias.COL` / unique `COL` (then outer scopes), select aliases in
+  order/group/having, whitelisted functions (`$functions`), aggregates only in select/having/order, select items must be
+  grouped (checked via column refs), output names unique (bare `*` dedups: first table wins), every table on the same
+  `DATABASE_ID` (`OrmException` naming both). Conditions: = <> < <= > >= LIKE/NOT LIKE (+ dialect ESCAPE '\'), IN/NOT
+  IN, BETWEEN, CONTAINS/STARTS WITH/ENDS WITH (value escaped), null → IS [NOT] NULL, subquery value (one column, no
+  order/limit). Update/delete qualify columns with the table name (no alias in UPDATE/DELETE).
+  `OrmDialect::get('mysql'|'db2i')`: `quote`, `call` (function translation), `arithmetic`, `likeEscape`, `select($parts,
+  $limit, $offset)` → sql + hidden output columns, `lastInsertId`, `fetched` (db2i rtrims CHAR). MySQL: `LIMIT o, n`,
+  `CHAR_LENGTH`, `CURRENT_DATE`. DB2 for i (7.1+): `FETCH FIRST n ROWS ONLY`; with offset `SELECT * FROM (SELECT K.*,
+  ROW_NUMBER() OVER (ORDER BY K.<output cols>) AS KIWI_RN FROM (<query>) AS K) AS P WHERE KIWI_RN > o AND <= o+n` (order
+  on unselected expressions → hidden `KIWI_O<n>` columns, stripped from rows); `||`, `CURRENT DATE`, `ROUND(x, 0)`,
+  `CHARACTER_LENGTH(RTRIM(char))`, AVG/integer division cast to DECIMAL(31, 4), `IDENTITY_VAL_LOCAL()`. Dialect of a
+  connection: `SchemaRepository::dialect($id)` = `krs_databases.DIALECT` (installer + upgrade.php; `setDatabaseOptions`
+  `'dialect'`; Import Tables form) or `mysql` for TYPE mysql, else null → `Orm::dialect()` throws.
+  `Orm::transaction($table, fn($orm))`: begin/commit/rollback+rethrow on the table's connection; nested = just runs.
+  ODBC transactions are still no-ops in `ODBCDriver` (left as is: IBM i commitment control needs journaling).
+  `ODBCStatement::limit($n, $m)` now skips/stops in PHP (raw KPDO users); `ODBCDriver::query()` fixed (`$this->result`).
 
 ### Core tables (`krs_*`, created by `krsobjm/install/controller/step_1.php`)
 

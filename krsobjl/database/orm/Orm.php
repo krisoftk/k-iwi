@@ -1,6 +1,8 @@
 <?php
 /**
- * Reading and writing the rows of the registered tables without writing SQL:
+ * Reading and writing the rows of the registered tables without writing SQL.
+ *
+ * One table, by key or by conditions (OrmTable):
  *
  *   $orders = $this->orm->table('orders');              // OrmTable
  *   $order  = $orders->find(12);                        // row (array) or null
@@ -9,10 +11,21 @@
  *   $orders->update($id, array('STATUS' => 'paid'));
  *   $orders->delete($id);
  *
+ * Any query, joins, groups and aggregates included (OrmQuery):
+ *
+ *   $rows = $this->orm->query('orders o')
+ *       ->select('o.ID', 'c.NAME AS CUSTOMER', 'o.TOTAL')
+ *       ->join('customers c', 'c.ID', 'o.CUSTOMER_ID')
+ *       ->where('o.STATUS', 'open')
+ *       ->orderBy('o.DATE DESC')->limit(20)
+ *       ->get();
+ *
  * Built on $this->schema: every table and column name is checked against
  * the table's structure before it goes into SQL, every value is bound, and
  * every row is validated (FieldSchema::validate()) before it's written.
- * Rows are plain arrays, as everywhere else in K-iwi.
+ * The SQL is written for the database the tables are on (OrmDialect:
+ * MySQL/MariaDB, DB2 for IBM i), so the same code runs on either. Rows are
+ * plain arrays, as everywhere else in K-iwi.
  *
  * It doesn't check permissions: that's the controller's job (ACCESS and
  * $this->user->can_run()), as with the models.
@@ -35,7 +48,99 @@ final class Orm {
 	 * @return OrmTable
 	 */
 	public function table($name, $module = null) {
-		$schema = $this->registry->get('schema')->table($name, $module);
+		$schema = $this->schemaOf($name, $module, false);
+		$key = $schema->getId();
+
+		if (!isset($this->tables[$key]) || $this->tables[$key]->getSchema() !== $schema) {
+			$this->tables[$key] = new OrmTable($this, $schema);
+		}
+
+		return $this->tables[$key];
+	}
+
+	/**
+	 * A query on the table $table ('orders', 'orders o', 'orders AS o'):
+	 * see OrmQuery. With $module, every table of the query is looked for
+	 * among the ones of that module first, then among all.
+	 *
+	 * @return OrmQuery
+	 */
+	public function query($table, $module = null) {
+		return new OrmQuery($this, $table, $module);
+	}
+
+	/**
+	 * Runs $work($orm) in a transaction on the connection of $table: committed
+	 * if it returns, rolled back if it throws (and the exception goes on).
+	 * Returns what $work returns. Inside a transaction already open on the
+	 * same connection, $work just runs in it. Only the writes on that
+	 * connection are part of it: the tables of other databases aren't.
+	 *
+	 * The ODBC driver doesn't do transactions yet (on IBM i they need the
+	 * files to be journaled): there $work runs without one.
+	 */
+	public function transaction($table, callable $work) {
+		$connection = $this->schemaOf($table, null, false)->getConnection();
+
+		if (!$connection) {
+			throw new OrmException("No connection for $table");
+		}
+
+		if ($connection->inTransaction()) {
+			return call_user_func($work, $this);
+		}
+
+		$connection->beginTransaction();
+
+		try {
+			$result = call_user_func($work, $this);
+		} catch (Throwable $e) {
+			if ($connection->inTransaction()) {
+				$connection->rollBack();
+			}
+
+			throw $e;
+		}
+
+		if ($connection->inTransaction()) {
+			$connection->commit();
+		}
+
+		return $result;
+	}
+
+	/**
+	 * The SQL dialect of the connection the table is on (see
+	 * SchemaRepository::dialect()). OrmException if it's unknown.
+	 *
+	 * @return OrmDialect
+	 */
+	public function dialect(TableSchema $schema) {
+		$name = $this->registry->get('schema')->dialect($schema->getDatabaseId());
+		$dialect = $name === null ? null : OrmDialect::get($name);
+
+		if (!$dialect) {
+			throw new OrmException("Connection #{$schema->getDatabaseId()} of {$schema->getName()}: " . ($name === null
+				? "unknown SQL dialect; declare it (krs_databases.DIALECT: " . implode(', ', OrmDialect::names()) . ")"
+				: "SQL dialect $name not available (" . implode(', ', OrmDialect::names()) . ")"));
+		}
+
+		return $dialect;
+	}
+
+	/**
+	 * The schema of an active registered table; with $module, among the
+	 * module's tables (and, if $fallback, then among all).
+	 *
+	 * @return TableSchema
+	 */
+	public function schemaOf($name, $module = null, $fallback = true) {
+		$repository = $this->registry->get('schema');
+		$schema = $repository->table($name, $module);
+
+		if (!$schema && $module !== null && $fallback) {
+			$schema = $repository->table($name);
+		}
 
 		if (!$schema) {
 			throw new OrmException("Table not registered: $name");
@@ -45,13 +150,7 @@ final class Orm {
 			throw new OrmException("Table turned off: {$schema->getName()}");
 		}
 
-		$key = $schema->getId();
-
-		if (!isset($this->tables[$key]) || $this->tables[$key]->getSchema() !== $schema) {
-			$this->tables[$key] = new OrmTable($this, $schema);
-		}
-
-		return $this->tables[$key];
+		return $schema;
 	}
 }
 ?>

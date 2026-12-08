@@ -16,18 +16,27 @@ class OrmException extends RuntimeException {
 class OrmValidationException extends OrmException {
 	private $table;
 	private $errors;
+	private $row;
 
-	public function __construct($table, array $errors) {
+	// $row: the position of the row among the ones written together
+	// (OrmTable::insertMany()), null for a single row
+	public function __construct($table, array $errors, $row = null) {
 		$this->table = (string) $table;
 		$this->errors = $errors;
+		$this->row = $row === null ? null : (int) $row;
 
-		parent::__construct("Invalid row for $table: " . implode(', ', array_map(function ($column, $error) {
+		parent::__construct("Invalid row " . ($row === null ? '' : "$row ") . "for $table: " . implode(', ', array_map(function ($column, $error) {
 			return $column . ' (' . $error['rule'] . ')';
 		}, array_keys($errors), $errors)));
 	}
 
 	public function getTable() {
 		return $this->table;
+	}
+
+	// the position of the row in insertMany() (0 = the first), null otherwise
+	public function getRow() {
+		return $this->row;
 	}
 
 	// column => array('rule' => ..., 'param' => ...)

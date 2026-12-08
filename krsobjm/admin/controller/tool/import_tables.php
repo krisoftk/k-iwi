@@ -72,14 +72,14 @@ class ControllerAdminToolImportTables extends Controller {
 			),
 		);
 
-		foreach (array('button_insert', 'text_select', 'text_type', 'text_name', 'text_ip', 'text_port', 'text_username', 'text_password', 'help_password', 'text_database', 'text_module_id') as $key) {
+		foreach (array('button_insert', 'text_select', 'text_type', 'text_name', 'text_ip', 'text_port', 'text_username', 'text_password', 'help_password', 'text_dialect', 'text_dialect_auto', 'help_dialect', 'text_database', 'text_module_id') as $key) {
 			$this->data[$key] = $this->language->get($key);
 		}
 
 		$this->data['action_insert_database'] = $this->url->link('admin/tool/import_tables/insert_database', 'token=' . $this->session->data['token'], 'SSL');
 		$this->data['action_insert_table']    = $this->url->link('admin/tool/import_tables/insert_table', 'token=' . $this->session->data['token'], 'SSL');
 
-		foreach (array('type', 'name_database', 'name_table', 'ip', 'username', 'password', 'database_id') as $field) {
+		foreach (array('type', 'name_database', 'name_table', 'ip', 'username', 'password', 'dialect', 'database_id') as $field) {
 			$this->data['error_' . $field] = isset($this->error[$field]) ? $this->error[$field] : '';
 		}
 
@@ -90,9 +90,12 @@ class ControllerAdminToolImportTables extends Controller {
 			$this->data['success'] = '';
 		}
 
-		foreach (array('type', 'name', 'ip', 'port', 'username', 'password', 'module_id') as $field) {
-			$this->data[$field] = isset($this->request->post[$field]) ? $this->request->post[$field] : '';
+		foreach (array('type', 'name', 'ip', 'port', 'username', 'password', 'dialect', 'module_id') as $field) {
+			$this->data[$field] = isset($this->request->post[$field]) && is_string($this->request->post[$field]) ? $this->request->post[$field] : '';
 		}
+
+		// the SQL dialects of the ORM (OrmDialect)
+		$this->data['dialects'] = array('mysql' => 'MySQL / MariaDB', 'db2i' => 'DB2 for IBM i');
 
 		$this->data['databases']   = $this->model_admin_tool_generator->getDatabases();
 		$this->data['database_id'] = isset($this->request->post['database_id']) ? $this->request->post['database_id'] : '0';
@@ -115,6 +118,13 @@ class ControllerAdminToolImportTables extends Controller {
 		// krs_databases.PASSWORD: the password or env:NAME / file:/path
 		if (isset($this->request->post['password']) && utf8_strlen($this->request->post['password']) > 255) {
 			$this->error['password'] = $this->language->get('error_password');
+		}
+
+		// krs_databases.DIALECT: one the ORM knows, or none (the driver's)
+		$dialect = isset($this->request->post['dialect']) ? $this->request->post['dialect'] : '';
+
+		if (!is_string($dialect) || ($dialect !== '' && !in_array($dialect, OrmDialect::names(), true))) {
+			$this->error['dialect'] = $this->language->get('error_dialect');
 		}
 
 		return empty($this->error);

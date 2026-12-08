@@ -96,6 +96,21 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
     refused (type, length, required, validation rules). The key must be
     the table's primary key. Modules generated before keep working as
     they are (see [Code generator](#code-generator)).
+  - Queries without SQL: `$this->orm->query('orders o')` with `select`,
+    `join`/`leftJoin` (also by the reference between the tables), `where`
+    with `OR` groups, `BETWEEN`, `IN`, `CONTAINS`, `STARTS WITH`, subqueries
+    and `EXISTS`, `groupBy`/`having`, `orderBy`, `limit`/`offset`,
+    aggregates (`count`, `sum`, `avg`, `min`, `max`), a short list of
+    functions, `update`/`delete` by condition, `increment`;
+    `OrmTable::insertMany()` and `$this->orm->transaction()`. The SQL is
+    written for the database the tables are on: MySQL/MariaDB, or DB2 for
+    IBM i (7.1 and later) through ODBC, declared on the connection
+    (`krs_databases.DIALECT`, Admin > Tools > Import Tables, or
+    `setDatabaseOptions()`). All the tables of a query must be on the same
+    database (see [Queries](#queries)).
+  - ODBC: `limit()` of the statements works (it did nothing), `query()` of
+    the connection works (it always failed), `fetchAll()` gives the rows in
+    the style asked.
 - **1.1.1** (2026-12-07) — fixes.
   - MySQL: after `commit()` or `rollBack()` the connection goes back to
     autocommit. Before, the writes made after a transaction were left
@@ -581,6 +596,104 @@ primary key, or column => value when it has more columns.
   [Permissions in your own modules](#permissions-in-your-own-modules)).
 - The values are written as given: those of `$this->request` are escaped
   for HTML (see [Printing data](#printing-data)).
+
+#### Queries
+
+`$this->orm->query()` reads any number of tables, of the same database,
+with joins, groups and aggregates, still without SQL. The model asks for
+what it needs; the ORM writes the SQL of the database the tables are on, so
+the same model works on MySQL/MariaDB and on DB2 for IBM i:
+
+```php
+$rows = $this->orm->query('orders o')                 // table and the name the query calls it
+	->select('o.ID', 'o.DATE', 'c.NAME AS CUSTOMER')
+	->join('customers c', 'c.ID', 'o.CUSTOMER_ID')     // or ->join('customers c'): the reference
+	->where('o.STATUS', 'open')
+	->where('o.DATE BETWEEN', array($from, $to))
+	->whereAny(function ($q) {                         // ( ... OR ... )
+		$q->where('c.COUNTRY', 'IT')->where('o.TOTAL >=', 1000);
+	})
+	->orderBy('o.DATE DESC')
+	->limit(20)->offset(40)                            // or ->forPage($page, 20)
+	->get();                                           // rows; also first(), value(), pluck(), exists()
+
+$n     = $this->orm->query('orders')->where('STATUS', 'paid')->count();
+$total = $this->orm->query('orders')->where('STATUS', 'paid')->sum('TOTAL * QTY');
+
+$months = $this->orm->query('orders')
+	->select('YEAR(DATE) AS Y', 'MONTH(DATE) AS M', 'COUNT(*) AS N', 'SUM(TOTAL) AS T')
+	->groupBy('Y', 'M')->having('T >', 1000)->orderBy('Y', 'M')
+	->get();
+
+$vip = $this->orm->query('customers')->select('ID')->where('VIP', 1);
+$this->orm->query('orders')->where('CUSTOMER_ID IN', $vip)->get();
+$this->orm->query('orders o')->whereNotExists($this->orm->query('lines l')->whereColumn('l.ORDER_ID', 'o.ID'))->get();
+
+$this->orm->query('orders')->where('STATUS', 'draft')->where('DATE <', $limit)->delete();   // rows deleted
+$this->orm->query('orders')->where('ID', $id)->update(array('STATUS' => 'paid'));           // validated
+$this->orm->query('stock')->where('ITEM_ID', $item)->decrement('QTY', 2);
+
+$ids = $this->orm->table('lines')->insertMany($rows);          // all validated first, then all or none
+
+$this->orm->transaction('orders', function ($orm) use ($order, $lines) {
+	$id = $orm->table('orders')->insert($order);
+	// ... an exception here undoes the insert
+});
+```
+
+- **Conditions**: `'COLUMN'` or any expression, optionally followed by
+  an operator: `=`, `<>`, `<`, `<=`, `>`, `>=`, `LIKE`, `NOT LIKE`, `IN`,
+  `NOT IN`, `BETWEEN`, `NOT BETWEEN`, `CONTAINS`, `STARTS WITH`, `ENDS WITH`
+  (with these three, `%` and `_` in the value are plain characters).
+  `whereAny()`, `whereAll()`, `whereNot()` group them; `whereColumn()`
+  compares two columns; a value can be a subquery selecting one column.
+- **Expressions**: columns (`alias.NAME`, or `NAME` when only one table
+  has it), numbers, texts in single quotes, `+ - * /` and these functions,
+  each written in the SQL of the database: `UPPER`, `LOWER`, `TRIM`,
+  `CONCAT`, `LENGTH` (characters), `SUBSTR`, `COALESCE`, `ABS`, `ROUND`,
+  `YEAR`, `MONTH`, `DAY`, `TODAY()`, `NOW()`, and `COUNT(*)`,
+  `COUNT([DISTINCT] x)`, `SUM`, `AVG`, `MIN`, `MAX`. Nothing else: no SQL
+  of one database written by hand, and nothing the caller writes reaches
+  the SQL without being checked.
+- **Rows**: output name => value. What isn't a column needs a name (`AS`);
+  two items with the same name throw `OrmException`. Without `select()`,
+  all the columns of all the tables (a name repeated in a joined table:
+  the first table's).
+- **Groups**: what's selected is either in `groupBy()` or an aggregate,
+  as DB2 requires: MySQL would otherwise give any row's value.
+- **One database per query**: all the tables of a query, its subqueries
+  included, must be on the same `krs_databases` row (`OrmException`
+  otherwise, naming the tables and the connections). The tables of one
+  module can be on different databases: each query stays on one.
+- **Changes by condition**: `update()`, `increment()`, `delete()` work on
+  one table, without joins, order or limit (a condition with a subquery
+  instead). Without conditions they refuse, unless `allRows()` is called
+  first.
+- **Transactions**: `$this->orm->transaction($table, $work)` commits if
+  `$work` returns and rolls back if it throws; on the connection of
+  `$table` only. Inside a transaction already open, `$work` just runs in it.
+  The ODBC driver doesn't do transactions yet (on IBM i they need the files
+  to be journaled): there `$work` runs without one.
+- `toSql()` gives the SELECT as it would be sent, with its values.
+
+The SQL dialect of a connection is its `krs_databases.DIALECT`: `mysql`
+(MySQL and MariaDB, the default for the `mysql` driver) or `db2i` (DB2 for
+IBM i, through ODBC with the IBM i Access driver; an ODBC connection has to
+declare it). Admin > Tools > Import Tables asks for it with the connection,
+or:
+
+```php
+$this->schema->setDatabaseOptions($this->schema->databaseId('erp'), array('dialect' => 'db2i'));
+```
+
+On DB2 for IBM i the ORM writes SQL that works from 7.1 on: pages are made
+with `ROW_NUMBER()` (`OFFSET ... FETCH` came with 7.1 TR11), the first
+rows with `FETCH FIRST n ROWS ONLY`; `CHAR` columns come back without the
+blanks that fill them, as on MySQL; the average of whole numbers and their
+division keep the decimals, as on MySQL. Names are written in double quotes,
+so they must be registered as the system has them (usually in capitals).
+DB2 can't describe its tables to K-iwi yet: their columns come from
+`krs_fields`.
 
 ## ZIP, spreadsheets and PDF
 

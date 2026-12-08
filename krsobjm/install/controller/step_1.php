@@ -61,7 +61,10 @@ class ControllerInstallStep1 extends Controller {
 		// another name to find the connection by (SchemaRepository::databaseId())
 		array("ALIAS", array(KPDO::TYPE_VARCHAR, 45)),
 		// 0: turned off, nothing is opened to it (not the framework's own)
-		array("IS_ACTIVE", array(KPDO::TYPE_SMALLINT), KPDO::NOT_NULL, 1)
+		array("IS_ACTIVE", array(KPDO::TYPE_SMALLINT), KPDO::NOT_NULL, 1),
+		// the SQL the ORM writes for it: mysql, db2i (OrmDialect); empty =
+		// the driver's
+		array("DIALECT", array(KPDO::TYPE_VARCHAR, 20))
 		);
 		
 		$tables['krs_tables'] = array(

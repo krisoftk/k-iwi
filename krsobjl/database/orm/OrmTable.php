@@ -20,14 +20,15 @@
  * Names that aren't columns of the table, operators not listed and values
  * that aren't scalars throw OrmException: none of them reaches the SQL. A
  * value that isn't a number, compared with = or IN to a numeric column (an
- * ID from the URL), just matches nothing.
+ * ID from the URL), just matches nothing. The conditions are those of
+ * OrmQuery (see OrmConditions): BETWEEN, CONTAINS, STARTS WITH... too.
+ *
+ * For anything more (joins, OR, groups, aggregates, changes by condition):
+ * query(), or Orm::query().
  */
 final class OrmTable {
-	private static $operators = array('=', '<>', '!=', '<', '<=', '>', '>=', 'LIKE', 'NOT LIKE', 'IN', 'NOT IN');
-
 	private $orm;
 	private $schema;
-	private $bindings = array();
 
 	public function __construct(Orm $orm, TableSchema $schema) {
 		$this->orm = $orm;
@@ -43,6 +44,21 @@ final class OrmTable {
 		return $this->schema->getName();
 	}
 
+	/**
+	 * A query on this table (see OrmQuery), called $alias in it (by
+	 * default its name).
+	 *
+	 * @return OrmQuery
+	 */
+	public function query($alias = null) {
+		if ($alias !== null && !preg_match('/^[A-Za-z_$#@][A-Za-z0-9_$#@]*$/', (string) $alias)) {
+			throw new OrmException("Alias not allowed: $alias");
+		}
+
+		// by ID: the name could be another table's alias
+		return $this->orm->query($this->getName() . ($alias !== null ? ' ' . $alias : ''), $this->schema->getModule() !== '' ? $this->schema->getModule() : null);
+	}
+
 	// ------------------------------------------------------------------ reading
 
 	// the row with this key, null if there's none
@@ -51,7 +67,7 @@ final class OrmTable {
 	}
 
 	public function exists($key) {
-		return $this->count($this->keyConditions($key)) > 0;
+		return $this->query()->where($this->keyConditions($key))->exists();
 	}
 
 	// the first row matching $where (in $order), null if there's none
@@ -68,15 +84,7 @@ final class OrmTable {
 	 * @return array[]
 	 */
 	public function findBy(array $where = array(), $order = null, $limit = null, $offset = 0) {
-		$this->bindings = array();
-
-		$sql = "SELECT * FROM " . $this->tableToken() . $this->where($where) . $this->order($order);
-
-		$stmt = $this->run($sql, $limit, $offset);
-
-		$rows = $stmt->fetchAll(KPDO::FETCH_ASSOC);
-
-		return is_array($rows) ? $rows : array();
+		return $this->query()->where($where)->orderBy($order)->limit($limit)->offset($offset)->get();
 	}
 
 	public function findAll($order = null, $limit = null, $offset = 0) {
@@ -84,12 +92,7 @@ final class OrmTable {
 	}
 
 	public function count(array $where = array()) {
-		$this->bindings = array();
-
-		$stmt = $this->run("SELECT COUNT(*) AS N FROM " . $this->tableToken() . $this->where($where));
-		$row = $stmt->fetch(KPDO::FETCH_ASSOC);
-
-		return $row ? (int) $row['N'] : 0;
+		return $this->query()->where($where)->count();
 	}
 
 	/**
@@ -144,21 +147,106 @@ final class OrmTable {
 			throw new OrmValidationException($this->getName(), $errors);
 		}
 
-		$this->bindings = array();
+		return $this->write($row);
+	}
+
+	/**
+	 * Adds the rows, all or none: they are all validated first
+	 * (OrmValidationException for the first one that isn't valid, its
+	 * position in getRow()), then written in a transaction (see
+	 * Orm::transaction()). Returns their keys, as insert() does, in order.
+	 */
+	public function insertMany(array $rows) {
+		$this->writable();
+
+		$canonical = array();
+
+		foreach (array_values($rows) as $i => $row) {
+			if (!is_array($row)) {
+				throw new OrmException("insertMany(): row $i isn't an array");
+			}
+
+			$row = $this->canonical($row);
+			$errors = $this->schema->validate($row, true);
+
+			if ($errors) {
+				throw new OrmValidationException($this->getName(), $errors, $i);
+			}
+
+			$canonical[] = $row;
+		}
+
+		if (!$canonical) {
+			return array();
+		}
+
+		$table = $this;
+
+		return $this->orm->transaction($this->getName(), function () use ($table, $canonical) {
+			$keys = array();
+
+			foreach ($canonical as $row) {
+				$keys[] = $table->write($row);
+			}
+
+			return $keys;
+		});
+	}
+
+	/**
+	 * Changes the columns given of the row with this key, after validating
+	 * them (OrmValidationException). Returns the number of rows changed (0
+	 * also when the values were the same already).
+	 */
+	public function update($key, array $row) {
+		$this->writable();
+
+		$conditions = $this->keyConditions($key);
+
+		return $this->query()->where($conditions)->update($row);
+	}
+
+	// deletes the row with this key; returns the number of rows deleted (0 or 1)
+	public function delete($key) {
+		$this->writable();
+
+		return $this->query()->where($this->keyConditions($key))->delete();
+	}
+
+	/**
+	 * Writes a row already validated (insert(), insertMany()) and returns
+	 * its key. Not for use outside the ORM.
+	 *
+	 * @internal
+	 */
+	public function write(array $row) {
+		$connection = $this->connection();
+		$dialect = $this->orm->dialect($this->schema);
+		$compiler = new OrmCompiler($dialect, $this->schema->getDatabaseId());
 
 		$columns = $values = array();
 
 		foreach ($row as $name => $value) {
-			$columns[] = $this->column($name);
-			$values[] = $this->value($this->schema->getField($name), $value);
+			$field = $this->schema->getField($name);
+
+			$columns[] = $dialect->quote($field->getName());
+			$values[] = $value === null ? 'NULL' : $compiler->bind($value, $field->getType());
 		}
 
-		$this->run("INSERT INTO " . $this->tableToken() . " (" . implode(', ', $columns) . ") VALUES (" . implode(', ', $values) . ")");
+		$stmt = $connection->prepare('INSERT INTO ' . $dialect->quote($this->getName()) . ' (' . implode(', ', $columns) . ') VALUES (' . implode(', ', $values) . ')');
+		$params = $compiler->getParams();
+
+		// bindParam() keeps a reference: each value has its own slot
+		foreach ($params as $i => $param) {
+			$stmt->bindParam($param['name'], $params[$i]['value'], $param['type']);
+		}
+
+		$stmt->execute();
 
 		$auto = $this->schema->getAutoIncrementField();
 
 		if ($auto && !isset($row[$auto->getName()])) {
-			$id = $this->connection()->lastInsertId();
+			$id = $dialect->lastInsertId($connection);
 
 			return is_numeric($id) && $id <= PHP_INT_MAX ? (int) $id : $id;
 		}
@@ -182,49 +270,6 @@ final class OrmTable {
 		return $values;
 	}
 
-	/**
-	 * Changes the columns given of the row with this key, after validating
-	 * them (OrmValidationException). Returns the number of rows changed (0
-	 * also when the values were the same already).
-	 */
-	public function update($key, array $row) {
-		$this->writable();
-
-		$conditions = $this->keyConditions($key);
-		$row = $this->canonical($row);
-
-		if (!$row) {
-			return 0;
-		}
-
-		$errors = $this->schema->validate($row, false);
-
-		if ($errors) {
-			throw new OrmValidationException($this->getName(), $errors);
-		}
-
-		$this->bindings = array();
-
-		$set = array();
-
-		foreach ($row as $name => $value) {
-			$set[] = $this->column($name) . ' = ' . $this->value($this->schema->getField($name), $value);
-		}
-
-		return $this->run("UPDATE " . $this->tableToken() . " SET " . implode(', ', $set) . $this->where($conditions))->rowCount();
-	}
-
-	// deletes the row with this key; returns the number of rows deleted (0 or 1)
-	public function delete($key) {
-		$this->writable();
-
-		$conditions = $this->keyConditions($key);
-
-		$this->bindings = array();
-
-		return $this->run("DELETE FROM " . $this->tableToken() . $this->where($conditions))->rowCount();
-	}
-
 	// ------------------------------------------------------------------ internals
 
 	private function connection() {
@@ -243,16 +288,6 @@ final class OrmTable {
 		}
 	}
 
-	// "t:<table>", bound to the table in run(): only plain names, which
-	// KPDO puts into a regular expression and into the SQL as they are
-	private function tableToken() {
-		if (!preg_match('/^[A-Za-z0-9_]+$/', $this->getName())) {
-			throw new OrmException("Table name not supported: {$this->getName()}");
-		}
-
-		return 't:' . $this->getName();
-	}
-
 	private function field($name) {
 		$field = is_string($name) ? $this->schema->getField($name) : null;
 
@@ -261,11 +296,6 @@ final class OrmTable {
 		}
 
 		return $field;
-	}
-
-	// the name of a column of the table, quoted for its database
-	private function column($name) {
-		return $this->connection()->quoteIdentifier($this->field($name)->getName());
 	}
 
 	// the row with the names of the table's columns; the names it doesn't
@@ -324,179 +354,6 @@ final class OrmTable {
 		}
 
 		return $conditions;
-	}
-
-	private function where(array $where) {
-		$parts = array();
-
-		foreach ($where as $condition => $value) {
-			if (!is_string($condition) || !preg_match('/^\s*([A-Za-z0-9_$]+)\s*(=|<>|!=|<=|>=|<|>|NOT\s+LIKE|LIKE|NOT\s+IN|IN)?\s*$/i', $condition, $match)) {
-				throw new OrmException("Condition not understood: " . (is_string($condition) ? $condition : gettype($condition)));
-			}
-
-			$field = $this->field($match[1]);
-			$operator = isset($match[2]) && $match[2] !== '' ? strtoupper(preg_replace('/\s+/', ' ', $match[2])) : '=';
-
-			if (!in_array($operator, self::$operators, true)) {
-				throw new OrmException("Operator not allowed: $operator");
-			}
-
-			$parts[] = $this->condition($field, $operator, $value);
-		}
-
-		return $parts ? ' WHERE ' . implode(' AND ', $parts) : '';
-	}
-
-	private function condition(FieldSchema $field, $operator, $value) {
-		$column = $this->column($field->getName());
-
-		if ($value === null) {
-			if ($operator === '=') {
-				return "$column IS NULL";
-			}
-
-			if ($operator === '<>' || $operator === '!=') {
-				return "$column IS NOT NULL";
-			}
-
-			throw new OrmException("null can only be compared with = or <>");
-		}
-
-		if (is_array($value) || $operator === 'IN' || $operator === 'NOT IN') {
-			$negate = $operator === 'NOT IN' || $operator === '<>' || $operator === '!=';
-
-			if (!in_array($operator, array('=', '<>', '!=', 'IN', 'NOT IN'), true)) {
-				throw new OrmException("A list can only be compared with =, <>, IN or NOT IN");
-			}
-
-			$items = array();
-
-			foreach ((array) $value as $item) {
-				if (!is_scalar($item)) {
-					throw new OrmException("Only scalar values in a list");
-				}
-
-				if ($field->isNumeric() && !self::isNumber($item)) {
-					continue;     // matches nothing
-				}
-
-				$items[] = $this->bind($field, $item);
-			}
-
-			if (!$items) {
-				return $negate ? '1 = 1' : '1 = 0';
-			}
-
-			return "$column " . ($negate ? 'NOT IN' : 'IN') . " (" . implode(', ', $items) . ")";
-		}
-
-		if (!is_scalar($value)) {
-			throw new OrmException("Only scalar values in conditions");
-		}
-
-		if ($operator === 'LIKE' || $operator === 'NOT LIKE') {
-			return "$column $operator " . $this->bindAs((string) $value, KPDO::TYPE_VARCHAR);
-		}
-
-		if ($field->isNumeric() && !self::isNumber($value)) {
-			if ($operator === '=') {
-				return '1 = 0';
-			}
-
-			throw new OrmException("{$field->getName()} is numeric: the value compared with $operator must be a number");
-		}
-
-		return "$column $operator " . $this->bind($field, $value);
-	}
-
-	private function order($order) {
-		if ($order === null || $order === '' || $order === array()) {
-			return '';
-		}
-
-		$items = array();
-
-		if (is_string($order)) {
-			foreach (explode(',', $order) as $part) {
-				if (!preg_match('/^\s*([A-Za-z0-9_$]+)(?:\s+(ASC|DESC))?\s*$/i', $part, $match)) {
-					throw new OrmException("Order not understood: $part");
-				}
-
-				$items[$match[1]] = isset($match[2]) ? $match[2] : 'ASC';
-			}
-		} elseif (is_array($order)) {
-			foreach ($order as $name => $direction) {
-				if (is_int($name)) {
-					$name = $direction;
-					$direction = 'ASC';
-				}
-
-				$items[$name] = $direction;
-			}
-		} else {
-			throw new OrmException("Order not understood");
-		}
-
-		$parts = array();
-
-		foreach ($items as $name => $direction) {
-			$direction = strtoupper((string) $direction);
-
-			if ($direction !== 'ASC' && $direction !== 'DESC') {
-				throw new OrmException("Order direction not allowed: $direction");
-			}
-
-			$parts[] = $this->column($name) . ' ' . $direction;
-		}
-
-		return ' ORDER BY ' . implode(', ', $parts);
-	}
-
-	// the SQL for a value to write: NULL, or a bound parameter
-	private function value(FieldSchema $field, $value) {
-		return $value === null ? 'NULL' : $this->bind($field, $value);
-	}
-
-	// a parameter bound with the type that suits the column: numbers as
-	// numbers, anything else (text, dates, binary) as an escaped string
-	private function bind(FieldSchema $field, $value) {
-		if (is_bool($value)) {
-			$value = $value ? 1 : 0;
-		}
-
-		return $this->bindAs($value, $field->isNumeric() ? $field->getType() : KPDO::TYPE_VARCHAR);
-	}
-
-	private function bindAs($value, $type) {
-		$name = ':p' . count($this->bindings);
-
-		$this->bindings[] = array('name' => $name, 'value' => $value, 'type' => $type);
-
-		return $name;
-	}
-
-	private function run($sql, $limit = null, $offset = 0) {
-		$stmt = $this->connection()->prepare($sql);
-		$stmt->bindTable($this->getName(), $this->getName());
-
-		// bindParam() keeps a reference: each value has its own slot
-		foreach ($this->bindings as $i => $binding) {
-			$stmt->bindParam($binding['name'], $this->bindings[$i]['value'], $binding['type']);
-		}
-
-		if ($limit !== null || $offset > 0) {
-			$stmt->limit(max(0, (int) $offset), $limit === null ? PHP_INT_MAX : max(0, (int) $limit));
-		}
-
-		$stmt->execute();
-
-		$this->bindings = array();
-
-		return $stmt;
-	}
-
-	private static function isNumber($value) {
-		return is_int($value) || is_float($value) || is_bool($value) || (is_string($value) && is_numeric(trim($value)));
 	}
 }
 ?>

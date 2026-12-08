@@ -25,6 +25,11 @@ require_once 'schema/SchemaRepository.php';
  * ORM (rows of the registered tables, on top of the schema)
  */
 require_once 'orm/OrmException.php';
+require_once 'orm/OrmDialect.php';
+require_once 'orm/OrmParser.php';
+require_once 'orm/OrmCompiler.php';
+require_once 'orm/OrmConditions.php';
+require_once 'orm/OrmQuery.php';
 require_once 'orm/OrmTable.php';
 require_once 'orm/Orm.php';
 ?>

@@ -23,7 +23,8 @@
  * that K-iwi 2.0 reads, from the krsobjp/globals.php of the old installer,
  * and adds the metadata columns of 2.0 (krs_fields.REF_TABLE, REF_FIELD,
  * VALIDATION; IS_READ_ONLY, ALIAS and IS_ACTIVE of krs_tables and
- * krs_databases; krs_types.BASE_VALIDATION; krs_databases.PASSWORD made
+ * krs_databases; krs_databases.DIALECT; krs_types.BASE_VALIDATION;
+ * krs_databases.PASSWORD made
  * 255 characters long), and the
  * krs_users_ip_rules table of the per-user IP access (an existing one, made
  * by K-iwi 2, is only registered and its rules are applied from then on).
@@ -412,6 +413,7 @@ $metadataColumns = array(
 	array('krs_databases', 'IS_ACTIVE', 'smallint(6) NOT NULL DEFAULT 1', '0 = connection turned off'),
 	array('krs_tables', 'ALIAS', 'varchar(45) DEFAULT NULL', 'another name of the table'),
 	array('krs_tables', 'IS_ACTIVE', 'smallint(6) NOT NULL DEFAULT 1', '0 = table turned off'),
+	array('krs_databases', 'DIALECT', 'varchar(20) DEFAULT NULL', 'SQL dialect of the connection for the ORM'),
 	array('krs_types', 'BASE_VALIDATION', 'varchar(2048) DEFAULT NULL', 'validation rules of every column of the type'),
 	array('krs_fields', 'REF_TABLE', 'varchar(45) DEFAULT NULL', 'table the column refers to'),
 	array('krs_fields', 'REF_FIELD', 'varchar(45) DEFAULT NULL', 'column of REF_TABLE, empty = its primary key'),

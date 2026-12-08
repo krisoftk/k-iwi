@@ -61,6 +61,19 @@
 							</td>
 						</tr>
 						<tr>
+							<td><label for="dialect"><?php echo $text_dialect; ?></label></td>
+							<td>
+								<select id="dialect" name="dialect">
+									<option value=""><?php echo $text_dialect_auto; ?></option>
+									<?php foreach ($dialects as $value => $label): ?>
+									<option value="<?php echo esc($value); ?>"<?php echo ($value === $dialect) ? ' selected="selected"' : ''; ?>><?php echo esc($label); ?></option>
+									<?php endforeach; ?>
+								</select>
+								<?php if ($error_dialect): ?><span class="error"><?php echo $error_dialect; ?></span><?php endif; ?>
+								<p class="muted"><?php echo $help_dialect; ?></p>
+							</td>
+						</tr>
+						<tr>
 							<td><label for="module_id"><?php echo $text_module_id; ?></label></td>
 							<td><input type="text" name="module_id" value="<?php echo esc($module_id); ?>" /></td>
 						</tr>

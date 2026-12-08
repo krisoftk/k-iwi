@@ -23,7 +23,8 @@
  * or a connection by (krs_tables/krs_databases.ALIAS), tables and connections
  * turned off (krs_tables/krs_databases.IS_ACTIVE = 0, see setTableOptions()),
  * rules for every column of a type (krs_types.BASE_VALIDATION, see
- * setTypeValidation()). An installation whose tables don't have these
+ * setTypeValidation()), the SQL dialect of a connection
+ * (krs_databases.DIALECT, see dialect()). An installation whose tables don't have these
  * columns yet (tools/upgrade.php adds them) works the same, without them.
  *
  * The framework's own tables (krs_*) and its own connection are always
@@ -138,6 +139,28 @@ final class SchemaRepository {
 		}
 
 		return null;
+	}
+
+	/**
+	 * The SQL dialect of a krs_databases row (see OrmDialect): its DIALECT,
+	 * or else the one of its driver (TYPE mysql: 'mysql'); null when it
+	 * can't be known (an ODBC connection without DIALECT) or there's no row.
+	 */
+	public function dialect($databaseId) {
+		$databases = $this->databases();
+		$row = isset($databases[(int) $databaseId]) ? $databases[(int) $databaseId] : null;
+
+		if (!$row) {
+			return null;
+		}
+
+		$dialect = strtolower(trim((string) $this->value($row, 'DIALECT')));
+
+		if ($dialect !== '') {
+			return $dialect;
+		}
+
+		return strcasecmp(trim((string) $row['TYPE']), 'mysql') === 0 ? 'mysql' : null;
 	}
 
 	/**
@@ -297,9 +320,14 @@ final class SchemaRepository {
 
 	/**
 	 * Writes the options of a krs_databases row (its ID, see databaseId()):
-	 * 'alias', 'active', 'read_only' as for setTableOptions(). An alias isn't
-	 * the alias or the name of another row. The framework's own connection
-	 * can't be turned off.
+	 * 'alias', 'active', 'read_only' as for setTableOptions(), and
+	 *
+	 *   'dialect' => 'db2i'      the SQL the ORM writes for it (OrmDialect:
+	 *                            mysql, db2i); '' = the driver's (mysql for
+	 *                            TYPE mysql, none for odbc)
+	 *
+	 * An alias isn't the alias or the name of another row. The framework's
+	 * own connection can't be turned off.
 	 */
 	public function setDatabaseOptions($databaseId, array $values) {
 		$databases = $this->databases();
@@ -309,7 +337,20 @@ final class SchemaRepository {
 			throw new InvalidArgumentException("No connection with ID $databaseId");
 		}
 
-		$update = $this->options($values, isset($values['active']) && !$values['active'] && $this->isFrameworkDatabase($row) ? "The framework's own connection can't be turned off" : null);
+		$dialect = array();
+
+		if (array_key_exists('dialect', $values)) {
+			$name = strtolower(trim((string) $values['dialect']));
+
+			if ($name !== '' && !in_array($name, OrmDialect::names(), true)) {
+				throw new InvalidArgumentException("Unknown SQL dialect: $name (" . implode(', ', OrmDialect::names()) . ")");
+			}
+
+			$dialect['DIALECT'] = $name === '' ? null : $name;
+			unset($values['dialect']);
+		}
+
+		$update = $dialect + $this->options($values, isset($values['active']) && !$values['active'] && $this->isFrameworkDatabase($row) ? "The framework's own connection can't be turned off" : null);
 
 		if (array_key_exists('ALIAS', $update) && $update['ALIAS'] !== null) {
 			foreach ($databases as $id => $other) {

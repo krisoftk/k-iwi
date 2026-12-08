@@ -14,6 +14,15 @@ class ModelAdminToolImportTables extends Model {
 		$stmt->bindParam('password', $data['password'], KPDO::TYPE_VARCHAR);
 		$stmt->bindParam('module_id', $data['module_id'], KPDO::TYPE_INTEGER);
 		$stmt->execute();
+
+		// written only when chosen: an installation not upgraded to 2.0
+		// (tools/upgrade.php) doesn't have the column
+		if (isset($data['dialect']) && $data['dialect'] !== '') {
+			$id = $db->lastInsertId();
+
+			$this->schema->reload();     // the row was just added
+			$this->schema->setDatabaseOptions($id, array('dialect' => $data['dialect']));
+		}
 	}
 
 	public function addTable($data) {

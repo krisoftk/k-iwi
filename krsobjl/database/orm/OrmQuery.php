@@ -1,0 +1,858 @@
+<?php
+/**
+ * A query on the registered tables, written without SQL and turned into
+ * the SQL of the database the tables are on (OrmDialect):
+ *
+ *   $rows = $this->orm->query('orders o')
+ *       ->select('o.ID', 'o.DATE', 'c.NAME AS CUSTOMER')
+ *       ->join('customers c', 'c.ID', 'o.CUSTOMER_ID')
+ *       ->where('o.STATUS', 'open')
+ *       ->whereAny(function ($q) {
+ *           $q->where('c.COUNTRY', 'IT')->where('o.TOTAL >=', 1000);
+ *       })
+ *       ->orderBy('o.DATE DESC')
+ *       ->limit(20)->offset(40)
+ *       ->get();
+ *
+ *   $total = $this->orm->query('orders')->where('STATUS', 'paid')->sum('TOTAL');
+ *   $this->orm->query('orders')->where('STATUS', 'draft')->where('DATE <', $limit)->delete();
+ *
+ * Tables: a name or alias of krs_tables, optionally followed by the name
+ * the query calls it ('orders o', 'orders AS o'; without one, the name as
+ * written). All the tables of a query, its subqueries included, must be on
+ * the same database (the same krs_databases row): OrmException otherwise.
+ *
+ * Expressions (select, conditions, order, group): columns, numbers, texts,
+ * + - * /, and only these functions, each written in the SQL of the
+ * database: UPPER, LOWER, TRIM, CONCAT, LENGTH (characters), SUBSTR,
+ * COALESCE, ABS, ROUND, YEAR, MONTH, DAY, TODAY() (the date), NOW() (date and
+ * time), and the aggregates COUNT(*), COUNT([DISTINCT] x), SUM, AVG, MIN,
+ * MAX. See OrmParser. Every name is checked against the tables of the query;
+ * a column in more than one table needs its alias. Conditions: see
+ * OrmConditions.
+ *
+ * Rows come back as arrays, output name => value: the column's name, or
+ * the name given with AS (needed for anything that isn't a column).
+ * Without select(), all the columns of all the tables (a name repeated in a
+ * joined table: the first table's). Two items with the same name throw
+ * OrmException.
+ *
+ * Every method but the last ones (get(), first(), count()...) returns the
+ * query itself; the query can be run more than once.
+ */
+final class OrmQuery extends OrmConditions {
+	private $table;
+	private $alias;
+	private $module;
+	private $joins = array();
+	private $select = array();
+	private $distinct = false;
+	private $group = array();
+	private $having;
+	private $order = array();
+	private $limit = null;
+	private $offset = 0;
+	private $allRows = false;
+
+	/**
+	 * $table: 'name', 'name alias' or 'name AS alias'; $module: look for
+	 * the tables among the ones of this module first.
+	 */
+	public function __construct(Orm $orm, $table, $module = null) {
+		parent::__construct($orm, 'AND');
+
+		list($this->table, $this->alias) = self::tableSpec($table);
+		$this->module = $module;
+		$this->having = new OrmConditions($orm, 'AND');
+	}
+
+	public function __clone() {
+		$this->having = clone $this->having;
+	}
+
+	// ------------------------------------------------------------------ building
+
+	/**
+	 * What to read: 'o.ID', 'c.NAME AS CUSTOMER', 'COUNT(*) AS N', 'o.*'...
+	 * One or more per argument, separated by commas. Adds to the ones given
+	 * before.
+	 */
+	public function select(...$items) {
+		foreach ($items as $item) {
+			foreach (OrmParser::selectItems($item) as $parsed) {
+				$this->select[] = $parsed;
+			}
+		}
+
+		return $this;
+	}
+
+	public function distinct($distinct = true) {
+		$this->distinct = (bool) $distinct;
+
+		return $this;
+	}
+
+	/**
+	 * INNER JOIN: the rows of $table matching, column = column, either
+	 * join('customers c', 'c.ID', 'o.CUSTOMER_ID'),
+	 * join('lines l', array('l.ORDER_ID' => 'o.ID', 'l.YEAR' => 'o.YEAR')), or,
+	 * with no columns, the reference between the two tables (krs_fields
+	 * REF_TABLE/REF_FIELD, see SchemaRepository::setFieldMetadata()), when
+	 * there's exactly one between $table and the tables already in the query.
+	 */
+	public function join($table, $left = null, $right = null) {
+		return $this->addJoin('INNER', $table, $left, $right, func_num_args());
+	}
+
+	// LEFT JOIN: as join(), keeping the rows without a match (their columns null)
+	public function leftJoin($table, $left = null, $right = null) {
+		return $this->addJoin('LEFT', $table, $left, $right, func_num_args());
+	}
+
+	// 'o.CUSTOMER_ID', 'YEAR(o.DATE)', or the name of a select item
+	public function groupBy(...$items) {
+		foreach ($items as $item) {
+			foreach (OrmParser::expressions($item) as $node) {
+				$this->group[] = $node;
+			}
+		}
+
+		return $this;
+	}
+
+	// a condition on the groups (as where(), with aggregates and the names
+	// of the select items): having('N >', 5), having('SUM(TOTAL) >=', 1000)
+	public function having($condition, $value = null) {
+		if (func_num_args() === 1) {
+			$this->having->where($condition);
+		} else {
+			$this->having->where($condition, $value);
+		}
+
+		return $this;
+	}
+
+	/**
+	 * 'NAME', 'o.DATE DESC, ID', 'N DESC' (a select item),
+	 * array('DATE' => 'DESC', 'ID' => 'ASC'), array('DATE', 'ID'). Adds to
+	 * the order given before; null or '' add nothing.
+	 */
+	public function orderBy(...$items) {
+		foreach ($items as $item) {
+			if ($item === null || $item === '' || $item === array()) {
+				continue;
+			}
+
+			if (is_string($item)) {
+				foreach (OrmParser::orderItems($item) as $parsed) {
+					$this->order[] = $parsed;
+				}
+
+				continue;
+			}
+
+			if (!is_array($item)) {
+				throw new OrmException("Order not understood: " . gettype($item));
+			}
+
+			foreach ($item as $name => $dir) {
+				if (is_int($name)) {
+					$name = $dir;
+					$dir = 'ASC';
+				}
+
+				$dir = strtoupper(trim((string) $dir));
+
+				if ($dir !== 'ASC' && $dir !== 'DESC') {
+					throw new OrmException("Order direction not allowed: $dir");
+				}
+
+				$this->order[] = array('expr' => OrmParser::expression((string) $name), 'dir' => $dir);
+			}
+		}
+
+		return $this;
+	}
+
+	// at most $limit rows (null: all)
+	public function limit($limit) {
+		$this->limit = $limit === null ? null : max(0, (int) $limit);
+
+		return $this;
+	}
+
+	// from the $offset-th row (0 = the first)
+	public function offset($offset) {
+		$this->offset = max(0, (int) $offset);
+
+		return $this;
+	}
+
+	// page $page (1 = the first) of $perPage rows
+	public function forPage($page, $perPage) {
+		$perPage = max(1, (int) $perPage);
+
+		return $this->limit($perPage)->offset((max(1, (int) $page) - 1) * $perPage);
+	}
+
+	// update() and delete() without conditions: on purpose, on every row
+	public function allRows() {
+		$this->allRows = true;
+
+		return $this;
+	}
+
+	// ------------------------------------------------------------------ reading
+
+	// the rows
+	public function get() {
+		if ($this->limit === 0) {
+			return array();
+		}
+
+		$built = $this->build();
+		$select = $built['compiler']->getDialect()->select($built['parts'], $this->limit, $this->offset);
+
+		$rows = $this->run($built['compiler'], $select['sql'])->fetchAll(KPDO::FETCH_ASSOC);
+
+		return $this->rows(is_array($rows) ? $rows : array(), $built, $select['hidden']);
+	}
+
+	// the first row, null if there's none
+	public function first() {
+		$query = clone $this;
+		$rows = $query->limit(1)->get();
+
+		return $rows ? $rows[0] : null;
+	}
+
+	/**
+	 * The value of $expression in the first row ('NAME', 'MAX(DATE)'...),
+	 * or without one the first value of the first row; null if there's no
+	 * row. With select(), $expression may be the name of one of its items.
+	 */
+	public function value($expression = null) {
+		if ($expression === null) {
+			$row = $this->first();
+
+			return $row ? reset($row) : null;
+		}
+
+		if ($this->selects($expression)) {
+			$row = $this->first();
+
+			return $row ? self::column($row, $expression) : null;
+		}
+
+		$query = clone $this;
+		$query->select = array(array('expr' => OrmParser::expression($expression), 'alias' => 'KIWI_V'));
+
+		$row = $query->first();
+
+		return $row ? $row['KIWI_V'] : null;
+	}
+
+	/**
+	 * The values of $expression, one per row; with $key, $key value =>
+	 * value (the last row wins on the same key). With select(), both may
+	 * be names of its items.
+	 */
+	public function pluck($expression, $key = null) {
+		if ($this->selects($expression) && ($key === null || $this->selects($key))) {
+			$values = array();
+
+			foreach ($this->get() as $row) {
+				if ($key === null) {
+					$values[] = self::column($row, $expression);
+				} else {
+					$values[self::column($row, $key)] = self::column($row, $expression);
+				}
+			}
+
+			return $values;
+		}
+
+		$query = clone $this;
+		$query->select = array(array('expr' => OrmParser::expression($expression), 'alias' => 'KIWI_V'));
+
+		if ($key !== null) {
+			$query->select[] = array('expr' => OrmParser::expression($key), 'alias' => 'KIWI_K');
+		}
+
+		$values = array();
+
+		foreach ($query->get() as $row) {
+			if ($key === null) {
+				$values[] = $row['KIWI_V'];
+			} else {
+				$values[$row['KIWI_K']] = $row['KIWI_V'];
+			}
+		}
+
+		return $values;
+	}
+
+	// how many rows (groups, with groupBy(); different rows, with distinct())
+	public function count() {
+		$query = clone $this;
+		$query->order = array();
+		$query->limit = null;
+		$query->offset = 0;
+
+		if (!$query->distinct && !$query->group) {
+			$query->select = array(array('expr' => array('k' => 'fn', 'n' => 'COUNT', 'a' => array(), 'd' => false, 's' => true), 'alias' => 'KIWI_N'));
+
+			return (int) $query->value();
+		}
+
+		$built = $query->build();
+		$dialect = $built['compiler']->getDialect();
+		$inner = $dialect->select($built['parts'], null, 0);
+
+		$row = $this->run($built['compiler'], 'SELECT COUNT(*) AS ' . $dialect->quote('KIWI_N') . ' FROM (' . $inner['sql'] . ') AS K')->fetch(KPDO::FETCH_ASSOC);
+
+		return $row ? (int) $row['KIWI_N'] : 0;
+	}
+
+	public function exists() {
+		$query = clone $this;
+		$query->order = array();
+
+		// with groups, having() may use the names of the select items
+		if (!$query->group && !$query->having->hasConditions()) {
+			$query->select = array(array('expr' => array('k' => 'num', 'v' => '1'), 'alias' => 'KIWI_X'));
+		}
+
+		return $query->first() !== null;
+	}
+
+	// SUM, AVG, MIN, MAX of $expression over the rows: null if there are none
+	public function sum($expression) {
+		return $this->aggregate('SUM', $expression);
+	}
+
+	public function avg($expression) {
+		return $this->aggregate('AVG', $expression);
+	}
+
+	public function min($expression) {
+		return $this->aggregate('MIN', $expression);
+	}
+
+	public function max($expression) {
+		return $this->aggregate('MAX', $expression);
+	}
+
+	/**
+	 * array('sql' => ..., 'params' => placeholder => value): the SELECT as
+	 * it would be sent to the database, to look at.
+	 */
+	public function toSql() {
+		$built = $this->build();
+		$select = $built['compiler']->getDialect()->select($built['parts'], $this->limit, $this->offset);
+
+		$params = array();
+
+		foreach ($built['compiler']->getParams() as $param) {
+			$params[$param['name']] = $param['value'];
+		}
+
+		return array('sql' => $select['sql'], 'params' => $params);
+	}
+
+	// ------------------------------------------------------------------ writing
+
+	/**
+	 * Changes the columns given (column => value) of the rows matching the
+	 * conditions, after validating the values (OrmValidationException, see
+	 * FieldSchema::validate()). One table only: no join, order, limit (a
+	 * condition with a subquery instead). Returns the number of rows changed.
+	 */
+	public function update(array $values) {
+		$schema = $this->writable('update');
+
+		$row = array();
+
+		foreach ($values as $name => $value) {
+			$field = $schema->getField($name);
+			$row[$field ? $field->getName() : $name] = $value;
+		}
+
+		if (!$row) {
+			return 0;
+		}
+
+		$errors = $schema->validate($row, false);
+
+		if ($errors) {
+			throw new OrmValidationException($schema->getName(), $errors);
+		}
+
+		$compiler = $this->writeCompiler($schema);
+		$dialect = $compiler->getDialect();
+		$set = array();
+
+		foreach ($row as $name => $value) {
+			$field = $schema->getField($name);
+			$set[] = $dialect->quote($field->getName()) . ' = ' . ($value === null ? 'NULL' : $compiler->bind($value, $field->getType()));
+		}
+
+		return $this->runWrite($compiler, 'UPDATE ' . $dialect->quote($schema->getName()) . ' SET ' . implode(', ', $set));
+	}
+
+	// adds $by to a numeric column of the rows matching the conditions
+	public function increment($column, $by = 1) {
+		$schema = $this->writable('increment');
+		$field = $schema->getField($column);
+
+		if (!$field || !$field->isNumeric()) {
+			throw new OrmException("increment(): $column isn't a numeric column of {$schema->getName()}");
+		}
+
+		if (!OrmCompiler::isNumber($by)) {
+			throw new OrmException("increment(): not a number");
+		}
+
+		$compiler = $this->writeCompiler($schema);
+		$dialect = $compiler->getDialect();
+		$name = $dialect->quote($field->getName());
+
+		return $this->runWrite($compiler, 'UPDATE ' . $dialect->quote($schema->getName()) . " SET $name = $name + " . $compiler->bind($by, KPDO::TYPE_DECIMAL));
+	}
+
+	public function decrement($column, $by = 1) {
+		if (!OrmCompiler::isNumber($by)) {
+			throw new OrmException("decrement(): not a number");
+		}
+
+		return $this->increment($column, -$by);
+	}
+
+	// deletes the rows matching the conditions; returns how many
+	public function delete() {
+		$schema = $this->writable('delete');
+		$compiler = $this->writeCompiler($schema);
+
+		return $this->runWrite($compiler, 'DELETE FROM ' . $compiler->getDialect()->quote($schema->getName()));
+	}
+
+	// ------------------------------------------------------------------ internals
+
+	// $name is the output name of an item of select() (alias or column)
+	private function selects($name) {
+		foreach ($this->select as $item) {
+			$output = $item['alias'] !== null ? $item['alias'] : ($item['expr']['k'] === 'col' ? $item['expr']['c'] : null);
+
+			if ($output !== null && is_string($name) && strcasecmp($output, trim($name)) === 0) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	// the value of the output column $name of a row, whatever its case
+	private static function column(array $row, $name) {
+		foreach ($row as $key => $value) {
+			if (strcasecmp((string) $key, trim($name)) === 0) {
+				return $value;
+			}
+		}
+
+		return null;
+	}
+
+	/**
+	 * The SELECT of a condition: $exists for EXISTS (what it selects doesn't
+	 * matter), otherwise one column. Without order or limit, which not
+	 * every database takes in a subquery.
+	 */
+	public function compileSubquery(OrmCompiler $parent, $exists) {
+		if ($this->order || $this->limit !== null || $this->offset > 0) {
+			throw new OrmException("A subquery has no order, limit or offset");
+		}
+
+		$query = clone $this;
+
+		if ($exists) {
+			$query->select = array(array('expr' => array('k' => 'num', 'v' => '1'), 'alias' => 'KIWI_X'));
+		}
+
+		$built = $query->build($parent);
+
+		if (count($built['parts']['columns']) !== 1) {
+			throw new OrmException("A subquery compared with a value selects one column, not " . count($built['parts']['columns']));
+		}
+
+		$select = $built['compiler']->getDialect()->select($built['parts'], null, 0);
+
+		return $select['sql'];
+	}
+
+	private function addJoin($type, $table, $left, $right, $args) {
+		list($name, $alias) = self::tableSpec($table);
+
+		$on = null;
+
+		if ($args === 2 && is_array($left)) {
+			$on = $left;
+		} elseif ($args >= 3) {
+			$on = array($left => $right);
+		} elseif ($args === 2) {
+			throw new OrmException("join(): give two columns, or an array of column => column");
+		}
+
+		$pairs = null;
+
+		if ($on !== null) {
+			$pairs = array();
+
+			foreach ($on as $a => $b) {
+				if (!is_string($a) || !is_string($b)) {
+					throw new OrmException("join(): column => column");
+				}
+
+				$pairs[] = array(OrmParser::expression($a), OrmParser::expression($b));
+			}
+
+			if (!$pairs) {
+				throw new OrmException("join(): no columns");
+			}
+		}
+
+		$this->joins[] = array('type' => $type, 'table' => $name, 'alias' => $alias, 'on' => $pairs);
+
+		return $this;
+	}
+
+	private function schemaOf($name) {
+		return $this->orm->schemaOf($name, $this->module);
+	}
+
+	/**
+	 * Compiles the SELECT: array('compiler' => OrmCompiler, 'parts' => for
+	 * OrmDialect::select(), 'types' => output name => KPDO type).
+	 */
+	private function build(?OrmCompiler $parent = null) {
+		$schema = $this->schemaOf($this->table);
+		$compiler = $parent ? $parent->child($schema) : new OrmCompiler($this->orm->dialect($schema), $schema->getDatabaseId());
+		$dialect = $compiler->getDialect();
+
+		$compiler->addTable($schema, $this->alias, $dialect->quote($this->alias));
+		$from = 'FROM ' . $dialect->quote($schema->getName()) . ' AS ' . $dialect->quote($this->alias);
+
+		foreach ($this->joins as $join) {
+			$joined = $this->schemaOf($join['table']);
+			$pairs = $join['on'] !== null ? $join['on'] : $this->referencePairs($compiler, $join['alias'], $joined);
+
+			$compiler->addTable($joined, $join['alias'], $dialect->quote($join['alias']));
+
+			$on = array();
+
+			foreach ($pairs as $pair) {
+				$on[] = $compiler->expr($pair[0])['sql'] . ' = ' . $compiler->expr($pair[1])['sql'];
+			}
+
+			$from .= ' ' . $join['type'] . ' JOIN ' . $dialect->quote($joined->getName()) . ' AS ' . $dialect->quote($join['alias']) . ' ON ' . implode(' AND ', $on);
+		}
+
+		$where = $this->compileConditions($compiler);
+
+		// what is selected
+		$items = array();
+		$names = array();
+		$select = $this->select ? $this->select : array(array('expr' => array('k' => 'star', 't' => null), 'alias' => null));
+
+		foreach ($select as $item) {
+			if ($item['expr']['k'] === 'star') {
+				$bare = $item['expr']['t'] === null;
+				$entries = $bare ? $compiler->getTables() : array($compiler->getTable($item['expr']['t']));
+
+				if (!$bare && !$entries[0]) {
+					throw new OrmException("No table {$item['expr']['t']} in the query");
+				}
+
+				foreach ($entries as $entry) {
+					foreach ($entry['schema']->getFields() as $field) {
+						if ($bare && isset($names[strtolower($field->getName())])) {
+							continue;     // the first table's
+						}
+
+						$compiled = $compiler->expr(array('k' => 'col', 't' => $entry['alias'], 'c' => $field->getName()));
+						$compiled['name'] = $field->getName();
+						$items[] = $compiled;
+						$names[strtolower($field->getName())] = true;
+					}
+				}
+
+				continue;
+			}
+
+			$compiled = $compiler->expr($item['expr'], true);
+
+			if ($item['alias'] !== null) {
+				$compiled['name'] = $item['alias'];
+			} elseif ($compiled['field']) {
+				$compiled['name'] = $compiled['field']->getName();
+			} else {
+				throw new OrmException("Give a name to what isn't a column: ... AS NAME");
+			}
+
+			$items[] = $compiled;
+			$names[strtolower($compiled['name'])] = true;
+		}
+
+		$seen = array();
+
+		foreach ($items as $item) {
+			$key = strtolower($item['name']);
+
+			if (isset($seen[$key])) {
+				throw new OrmException("Two columns named {$item['name']} in select(): give one of them another name with AS");
+			}
+
+			$seen[$key] = true;
+		}
+
+		$compiler->setItems($items);
+
+		// groups
+		$group = array();
+
+		foreach ($this->group as $node) {
+			$compiled = $compiler->expr($node, false, true);
+			$group[] = $compiled['sql'];
+		}
+
+		$aggregated = (bool) $group;
+
+		foreach ($items as $item) {
+			$aggregated = $aggregated || $item['agg'];
+		}
+
+		// with groups, what isn't an aggregate is one of the groups (the
+		// databases that allow otherwise give back any row's value)
+		if ($aggregated) {
+			foreach ($items as $item) {
+				if ($item['agg'] || in_array($item['sql'], $group, true)) {
+					continue;
+				}
+
+				foreach ($item['refs'] as $ref) {
+					if (!in_array($ref, $group, true)) {
+						throw new OrmException("{$item['name']} is neither in groupBy() nor an aggregate");
+					}
+				}
+			}
+		}
+
+		$having = $this->having->compileConditions($compiler, true);
+
+		if ($having !== null && !$aggregated) {
+			throw new OrmException("having() without groupBy() or aggregates: use where()");
+		}
+
+		// order: a select item by its name, or any expression
+		$order = array();
+
+		foreach ($this->order as $item) {
+			$node = $item['expr'];
+
+			if ($node['k'] === 'col' && $node['t'] === null && ($selected = $compiler->item($node['c']))) {
+				$order[] = array('sql' => $selected['sql'], 'name' => $selected['name'], 'dir' => $item['dir']);
+				continue;
+			}
+
+			$compiled = $compiler->expr($node, $aggregated, true);
+			$name = null;
+
+			foreach ($items as $selected) {
+				if ($selected['sql'] === $compiled['sql']) {
+					$name = $selected['name'];
+					break;
+				}
+			}
+
+			$order[] = array('sql' => $compiled['sql'], 'name' => $name, 'dir' => $item['dir']);
+		}
+
+		$types = array();
+		$columns = array();
+
+		foreach ($items as $item) {
+			$types[$item['name']] = $item['type'];
+			$columns[] = array('sql' => $item['sql'], 'name' => $item['name']);
+		}
+
+		return array(
+			'compiler' => $compiler,
+			'types'    => $types,
+			'parts'    => array(
+				'distinct' => $this->distinct,
+				'columns'  => $columns,
+				'from'     => $from,
+				'where'    => $where !== null ? ' WHERE ' . $where : '',
+				'group'    => $group ? ' GROUP BY ' . implode(', ', $group) : '',
+				'having'   => $having !== null ? ' HAVING ' . $having : '',
+				'order'    => $order,
+			),
+		);
+	}
+
+	/**
+	 * join() without columns: the one reference (krs_fields REF_TABLE)
+	 * between $joined and the tables already in the query, either way.
+	 */
+	private function referencePairs(OrmCompiler $compiler, $alias, TableSchema $joined) {
+		$found = array();
+
+		foreach ($compiler->getTables() as $entry) {
+			// a column of the joined table referring to a table of the query
+			foreach ($joined->getFields() as $field) {
+				$target = self::referenced($field, $entry['schema']);
+
+				if ($target) {
+					$found[] = array(array('k' => 'col', 't' => $alias, 'c' => $field->getName()), array('k' => 'col', 't' => $entry['alias'], 'c' => $target));
+				}
+			}
+
+			// a column of a table of the query referring to the joined table
+			foreach ($entry['schema']->getFields() as $field) {
+				$target = self::referenced($field, $joined);
+
+				if ($target) {
+					$found[] = array(array('k' => 'col', 't' => $alias, 'c' => $target), array('k' => 'col', 't' => $entry['alias'], 'c' => $field->getName()));
+				}
+			}
+		}
+
+		if (count($found) !== 1) {
+			throw new OrmException("join({$joined->getName()}): " . ($found ? count($found) . " references" : "no reference") . " between it and the tables of the query: give the columns");
+		}
+
+		return array($found[0]);
+	}
+
+	// the column of $table that $field refers to, null if it refers elsewhere
+	private static function referenced(FieldSchema $field, TableSchema $table) {
+		$reference = $field->getReference();
+
+		if (!$reference) {
+			return null;
+		}
+
+		if (strcasecmp($reference['table'], $table->getName()) !== 0 && ($table->getAlias() === '' || strcasecmp($reference['table'], $table->getAlias()) !== 0)) {
+			return null;
+		}
+
+		if ($reference['field'] !== '') {
+			return $reference['field'];
+		}
+
+		$key = $table->getSinglePrimaryKey();
+
+		return $key ? $key->getName() : null;
+	}
+
+	private function aggregate($function, $expression) {
+		if ($this->group) {
+			throw new OrmException("$function() over the whole query: with groupBy(), select('$function(...) AS NAME') instead");
+		}
+
+		$query = clone $this;
+		$query->order = array();
+		$query->select = array(array('expr' => array('k' => 'fn', 'n' => $function, 'a' => array(OrmParser::expression($expression)), 'd' => false, 's' => false), 'alias' => 'KIWI_V'));
+
+		$row = $query->first();
+
+		return $row ? $row['KIWI_V'] : null;
+	}
+
+	// the rows as the caller gets them: without the helper columns of the
+	// dialect, the values as the dialect gives them back
+	private function rows(array $rows, array $built, array $hidden) {
+		$dialect = $built['compiler']->getDialect();
+		$types = $built['types'];
+		$result = array();
+
+		foreach ($rows as $row) {
+			foreach ($hidden as $name) {
+				unset($row[$name]);
+			}
+
+			foreach ($row as $name => $value) {
+				if (isset($types[$name])) {
+					$row[$name] = $dialect->fetched($value, $types[$name]);
+				}
+			}
+
+			$result[] = $row;
+		}
+
+		return $result;
+	}
+
+	private function writable($what) {
+		if ($this->joins || $this->select || $this->distinct || $this->group || $this->having->hasConditions() || $this->order || $this->limit !== null || $this->offset > 0) {
+			throw new OrmException("$what() works on the rows of one table: no join, select, group, order or limit (a condition with a subquery instead)");
+		}
+
+		$schema = $this->schemaOf($this->table);
+
+		if ($schema->isReadOnly()) {
+			throw new OrmException("{$schema->getName()} is read-only");
+		}
+
+		return $schema;
+	}
+
+	// the columns qualified with the table's own name: not every database
+	// takes an alias in an UPDATE or a DELETE
+	private function writeCompiler(TableSchema $schema) {
+		$compiler = new OrmCompiler($this->orm->dialect($schema), $schema->getDatabaseId());
+		$compiler->addTable($schema, $this->alias, $compiler->getDialect()->quote($schema->getName()));
+
+		return $compiler;
+	}
+
+	private function runWrite(OrmCompiler $compiler, $sql) {
+		$where = $this->compileConditions($compiler);
+
+		if ($where === null && !$this->allRows) {
+			throw new OrmException("No conditions: to change or delete every row, call allRows() first");
+		}
+
+		return $this->run($compiler, $sql . ($where !== null ? ' WHERE ' . $where : ''))->rowCount();
+	}
+
+	private function run(OrmCompiler $compiler, $sql) {
+		$connection = $this->schemaOf($this->table)->getConnection();
+
+		if (!$connection) {
+			throw new OrmException("No connection for {$this->table}");
+		}
+
+		$stmt = $connection->prepare($sql);
+		$params = $compiler->getParams();
+
+		// bindParam() keeps a reference: each value has its own slot
+		foreach ($params as $i => $param) {
+			$stmt->bindParam($param['name'], $params[$i]['value'], $param['type']);
+		}
+
+		$stmt->execute();
+
+		return $stmt;
+	}
+
+	// 'name', 'name alias', 'name AS alias' => array(name, alias)
+	private static function tableSpec($text) {
+		if (!is_string($text) || !preg_match('/^\s*([A-Za-z0-9_$#@]+)(?:\s+(?:AS\s+)?([A-Za-z_$#@][A-Za-z0-9_$#@]*))?\s*$/i', $text, $match) || (isset($match[2]) && strcasecmp($match[2], 'AS') === 0)) {
+			throw new OrmException("Table not understood: " . (is_string($text) ? $text : gettype($text)) . " (name, or name and alias)");
+		}
+
+		return array($match[1], isset($match[2]) && $match[2] !== '' ? $match[2] : $match[1]);
+	}
+}
+?>

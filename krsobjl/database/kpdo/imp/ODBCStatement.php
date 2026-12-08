@@ -23,6 +23,13 @@ class ODBCStatement implements iStatement {
 	private $fetchAll_style = KPDO::FETCH_ASSOC;
 	
 	private $num_row;
+
+	// limit(): rows to skip, at most how many to give (null: all); while
+	// reading: rows still to skip, rows given so far
+	private $offset = 0;
+	private $max = null;
+	private $skip = 0;
+	private $given = 0;
 	
 	function __construct($queryString, $result = NULL, $link = NULL) {
 		$this->queryString = $queryString;
@@ -45,16 +52,16 @@ class ODBCStatement implements iStatement {
 		
 		switch ($fetch_style) {
 			case KPDO::FETCH_NUM:
-				$row = $this->result->fetch(PDO::FETCH_NUM);
+				$row = $this->nextRow(PDO::FETCH_NUM);
 			break;
 			case KPDO::FETCH_ASSOC:
-				$row = $this->result->fetch(PDO::FETCH_ASSOC);
+				$row = $this->nextRow(PDO::FETCH_ASSOC);
 			break;
 			case KPDO::FETCH_BOTH:
-				$row = $this->result->fetch(PDO::FETCH_BOTH);
+				$row = $this->nextRow(PDO::FETCH_BOTH);
 			break;
 			case KPDO::FETCH_OBJECT:
-				$row = $this->result->fetch(PDO::FETCH_OBJ);
+				$row = $this->nextRow(PDO::FETCH_OBJ);
 			break;
 			default:
 				throw new KPDOException("Fetch style non corretto");
@@ -98,13 +105,9 @@ class ODBCStatement implements iStatement {
 		}
 		
 		if ($style) {
-			if (method_exists($this->result, 'fetch_all')) {
-				$rows = $this->result->fetch_all($style);
-			} else {
-				while ($row = $this->result->fetch(PDO::FETCH_ASSOC)) {
-					$rows[] = $row;
-				}
-			}	
+			while ($row = $this->nextRow($style)) {
+				$rows[] = $row;
+			}
 		}
 		
 		return $rows;
@@ -223,6 +226,8 @@ class ODBCStatement implements iStatement {
 		
 		$this->result = $this->link->query($query);
 		$this->queryStringCount = $query;
+		$this->skip = $this->offset;
+		$this->given = 0;
 		if($this->result === FALSE){
 			$this->errorCode = $this->link->errorCode();
 			$this->errorInfo = $this->link->errorInfo();		
@@ -249,8 +254,41 @@ class ODBCStatement implements iStatement {
 		}
 	}
 	
+	/**
+	 * From the $n-th row (0 = the first), at most $m rows. Not written into
+	 * the query, whose syntax differs from database to database (and on DB2
+	 * for IBM i from version to version): the first $n rows are read and
+	 * dropped, and the reading stops after $m. Call it before execute().
+	 * The ORM pages in the query itself (see OrmDialect).
+	 */
 	function limit($n, $m) {
-		/* TODO */
+		$this->offset = max(0, (int) $n);
+		$this->max = max(0, (int) $m);
+	}
+
+	// the next row within limit(), false when there are no more
+	private function nextRow($style) {
+		if ($this->max !== null && $this->given >= $this->max) {
+			return false;
+		}
+
+		while ($this->skip > 0) {
+			$this->skip--;
+
+			if ($this->result->fetch(PDO::FETCH_NUM) === false) {
+				$this->skip = 0;
+
+				return false;
+			}
+		}
+
+		$row = $this->result->fetch($style);
+
+		if ($row !== false) {
+			$this->given++;
+		}
+
+		return $row;
 	}
 
 	// Replaces all the parameters in a single pass over the original query.

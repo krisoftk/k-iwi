@@ -75,7 +75,7 @@ class ODBCDriver implements iDriverDB {
 	
 	public function query($statement) {
 		$this->result = $this->link->query($statement);
-		if(!$result){
+		if(!$this->result){
 			$this->errorCode = $this->link->errorCode();
 			$this->errorInfo = $this->link->errorInfo();
 			

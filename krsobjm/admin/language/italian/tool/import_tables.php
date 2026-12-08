@@ -11,6 +11,9 @@ $_['text_password'] 		= 'Password:';
 $_['help_password'] 		= 'La password, oppure dove trovarla per non tenerla nel database: env:NOME (una variabile d\'ambiente) o file:/percorso/assoluto (la prima riga del file).';
 $_['text_database'] 		= 'Database:';
 $_['text_module_id'] 		= 'ID Modulo:';
+$_['text_dialect'] 			= 'Dialetto SQL:';
+$_['text_dialect_auto'] 	= 'Quello del driver';
+$_['help_dialect'] 			= 'L\'SQL che l\'ORM scrive per questa connessione. "Quello del driver" è MySQL / MariaDB per il driver mysql; per una connessione ODBC va dichiarato.';
 
 $_['tab_database'] 			= 'Connessione Database';
 $_['tab_table'] 			= 'Inserisci Tabella';
@@ -24,4 +27,5 @@ $_['error_username'] 		= 'Campo obbligatorio (Max 32 caratteri)';
 $_['error_database_id'] 	= 'Seleziona un database';
 $_['error_module_id'] 		= "Inserisci l'ID del modulo";
 $_['error_password'] 		= 'Massimo 255 caratteri';
+$_['error_dialect'] 		= 'Dialetto SQL sconosciuto';
 ?>
