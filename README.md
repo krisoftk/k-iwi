@@ -115,6 +115,11 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
     `SECOND`, `ADD_DAYS`, `ADD_MONTHS`, `ADD_SECONDS`, `DAYS_BETWEEN`,
     `SECONDS_BETWEEN`), values from PHP in an expression
     (`$this->orm->expr('QTY + ?', $qty)`), `update()` with expressions.
+  - Queries on queries: a query read as a table (`$this->orm->fromSub()`,
+    `joinSub()`, `leftJoinSub()`), a subquery as a column (`selectSub()`),
+    `union()` and `unionAll()`, `lockForUpdate()`, `insertInto()` (INSERT
+    ... SELECT) and `OrmTable::upsert()` (insert or change by primary key;
+    MERGE on DB2 for i).
   - Tables per tenant: the same tables once for each company or customer,
     side by side (`app_{tenant}_items`) or one database per tenant
     (`shop_{tenant}`), registered once; `$this->orm->forTenant($id)` reads
@@ -659,10 +664,30 @@ $this->orm->query('lines')->where('ID', $id)->update(array(
 ));
 
 $ids = $this->orm->table('lines')->insertMany($rows);          // all validated first, then all or none
+$this->orm->table('stock')->upsert(array('WH' => 'MI', 'ITEM_ID' => $item, 'QTY' => $qty));   // added, or changed
+
+// a query read as a table, a subquery as a column
+$totals = $this->orm->query('lines')->select('ORDER_ID', 'SUM(AMOUNT) AS TOTAL')->groupBy('ORDER_ID');
+$this->orm->query('orders o')
+	->joinSub($totals, 't', 't.ORDER_ID', 'o.ID')
+	->selectSub($this->orm->query('notes n')->select('COUNT(*) AS N')->whereColumn('n.ORDER_ID', 'o.ID'), 'NOTES')
+	->select('o.ID', 't.TOTAL')
+	->get();
+$big = $this->orm->fromSub($totals, 't')->where('t.TOTAL >', 1000)->count();
+
+$this->orm->query('customers c')->select('c.NAME AS NAME')
+	->unionAll($this->orm->query('suppliers s')->select('s.NAME'))
+	->orderBy('NAME')->get();
+$this->orm->query('orders o')->select('o.ID', 'o.TOTAL')->where('o.YEAR', 2020)->insertInto('orders_archive');
 
 $this->orm->transaction('orders', function ($orm) use ($order, $lines) {
 	$id = $orm->table('orders')->insert($order);
 	// ... an exception here undoes the insert
+});
+
+$this->orm->transaction('stock', function ($orm) use ($item) {
+	$row = $orm->query('stock')->where('ITEM_ID', $item)->lockForUpdate()->first();   // nobody else changes it now
+	// ...
 });
 ```
 
@@ -715,6 +740,38 @@ $this->orm->transaction('orders', function ($orm) use ($order, $lines) {
   table; a table of another database of that server is written with its
   database (`shop_3.items`). The tables of one module can be on different
   servers: each query stays on one.
+- **Queries as tables**: `$this->orm->fromSub($query, 'x')`,
+  `joinSub($query, 'x', ...)` and `leftJoinSub()` read the rows of a query
+  as a table called `x`, with the columns it selects (by their names); a
+  join needs the columns or a function with the conditions. The query
+  doesn't see the tables of the one around it, has an order only with a
+  limit, and is copied as it is when given.
+- **Subqueries as columns**: `selectSub($query, 'NAME')`: the value of a
+  query selecting one column, which can use the tables of the query around
+  it (`whereColumn('n.ORDER_ID', 'o.ID')`).
+- **Union**: `unionAll($query)` adds the rows of another query,
+  `union($query)` without the repeated ones. Same number of columns, in
+  the same order; names and types of the first query. `orderBy()`,
+  `limit()` and `offset()` of the first act on the whole, ordering by the
+  names of the select items; the other queries have none of their own.
+  `count()` and `first()` work; `sum()` and the like on the whole: read the
+  union with `fromSub()`.
+- **Locks**: `lockForUpdate()` locks the rows read by `get()` or `first()`
+  until the end of the transaction (MySQL `FOR UPDATE`; DB2 for i `WITH RS
+  USE AND KEEP EXCLUSIVE LOCKS`, which needs the files to be journaled).
+  Only on rows of tables: no distinct, groups, aggregates, union or query
+  read as a table.
+- **Copies**: `insertInto($table, $columns = null)` adds to `$table` the
+  rows of the query (`INSERT ... SELECT`), each select item into the column
+  with its name or into `$columns` in order; no order or limit. The values
+  come from the database and aren't validated.
+- **Upsert**: `OrmTable::upsert($row, $update = null)` adds the row, or
+  changes the row with the same primary key: the columns `$update` (by
+  default all those given outside the key; `array()`: none). Validated as
+  `insert()`, the whole key given; returns the key. One statement: `INSERT
+  ... ON DUPLICATE KEY UPDATE` on MySQL (which also fires on a clash with
+  another unique key: use it on tables whose only unique key is the
+  primary one), `MERGE` on DB2 for i.
 - **Changes by condition**: `update()`, `increment()`, `delete()` work on
   one table, without joins, order or limit (a condition with a subquery
   instead). Without conditions they refuse, unless `allRows()` is called
@@ -745,7 +802,9 @@ blanks that fill them, as on MySQL; the average of whole numbers and their
 division keep the decimals, as on MySQL; `GREATEST`/`LEAST` are the scalar
 `MAX`/`MIN`, dates move with labelled durations (`+ (n) DAYS`), and
 `SECONDS_BETWEEN` is exact (`DAYS` and `MIDNIGHT_SECONDS`, not the estimate
-of `TIMESTAMPDIFF`). Functions of MySQL only (`GROUP_CONCAT`, `RAND`...)
+of `TIMESTAMPDIFF`); `upsert()` is a `MERGE` with typed values (7.1 and
+later). `NULL` sorts last in ascending order on DB2 and first on MySQL:
+the ORM doesn't change that. Functions of MySQL only (`GROUP_CONCAT`, `RAND`...)
 aren't in the list. Names are written in double quotes,
 so they must be registered as the system has them (usually in capitals).
 DB2 can't describe its tables to K-iwi yet: their columns come from

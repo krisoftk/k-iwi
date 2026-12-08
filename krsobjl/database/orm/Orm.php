@@ -103,6 +103,19 @@ final class Orm {
 	}
 
 	/**
+	 * A query on the rows of another query, read as a table called $alias:
+	 * its columns are the ones $query selects (see OrmQuery::joinSub()).
+	 *
+	 *   $this->orm->fromSub($this->orm->query('lines')->select('ORDER_ID', 'SUM(AMOUNT) AS TOTAL')->groupBy('ORDER_ID'), 't')
+	 *       ->where('t.TOTAL >', 1000)->count();
+	 *
+	 * @return OrmQuery
+	 */
+	public function fromSub(OrmQuery $query, $alias, $module = null) {
+		return new OrmQuery($this, $query, $module, $alias);
+	}
+
+	/**
 	 * An expression with values from PHP in place of its ?: for select(),
 	 * where(), orderBy(), update()... (see OrmExpr). The values are bound.
 	 *

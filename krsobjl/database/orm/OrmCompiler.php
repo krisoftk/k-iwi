@@ -69,10 +69,15 @@ final class OrmCompiler {
 	// lower-case output name => compiled select item (order, group, having)
 	private $items = array();
 
-	// $main: the table whose connection runs the query
-	public function __construct(OrmDialect $dialect, TableSchema $main, ?OrmCompiler $parent = null) {
+	/**
+	 * $main: the table whose connection runs the query. With $parent, a
+	 * query inside another, sharing its values: $sees, the names of the
+	 * queries around it are visible (a subquery of a condition or of
+	 * select()); not for a query used as a table, or in a UNION.
+	 */
+	public function __construct(OrmDialect $dialect, TableSchema $main, ?OrmCompiler $parent = null, $sees = true) {
 		$this->dialect = $dialect;
-		$this->parent = $parent;
+		$this->parent = $parent && $sees ? $parent : null;
 		$this->params = $parent ? $parent->params : new ArrayObject();
 		$this->main = $parent ? $parent->main : $main;
 	}
@@ -86,6 +91,14 @@ final class OrmCompiler {
 		$this->sameServer($schema);
 
 		return new OrmCompiler($this->dialect, $this->main, $this);
+	}
+
+	// a compiler for a query used as a table, or for a query of a UNION:
+	// same server and values, its own names
+	public function sibling(TableSchema $schema) {
+		$this->sameServer($schema);
+
+		return new OrmCompiler($this->dialect, $this->main, $this, false);
 	}
 
 	/**
@@ -267,6 +280,12 @@ final class OrmCompiler {
 				}
 
 				return array('sql' => $sql . ' END', 'type' => $type, 'agg' => $agg, 'field' => null, 'refs' => $refs);
+
+			case 'sub':
+				// a subquery giving one value (OrmQuery::selectSub())
+				$sub = $node['q']->compileSubquery($this, false);
+
+				return array('sql' => '(' . $sub['sql'] . ')', 'type' => $sub['type'], 'agg' => false, 'field' => null, 'refs' => array());
 
 			case 'cast':
 				$operand = $this->expr($node['e'], $aggregates, $aliases);
@@ -503,7 +522,7 @@ final class OrmCompiler {
 				return $condition['not'] ? "NOT $sql" : $sql;
 
 			case 'exists':
-				return ($condition['not'] ? 'NOT ' : '') . 'EXISTS (' . $condition['query']->compileSubquery($this, true) . ')';
+				return ($condition['not'] ? 'NOT ' : '') . 'EXISTS (' . $condition['query']->compileSubquery($this, true)['sql'] . ')';
 
 			case 'col':
 				$left = $this->expr($condition['expr'], $having, $having);
@@ -540,7 +559,7 @@ final class OrmCompiler {
 				throw new OrmException("A subquery can only be compared with = <> < <= > >= IN NOT IN, not $op");
 			}
 
-			return "$column $op (" . $value->compileSubquery($this, false) . ")";
+			return "$column $op (" . $value->compileSubquery($this, false)['sql'] . ")";
 		}
 
 		if ($value === null) {

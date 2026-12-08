@@ -101,6 +101,31 @@ abstract class OrmDialect {
 	// the value the identity (auto-increment) column of the last insert got
 	abstract public function lastInsertId(KPDO $connection);
 
+	// what follows a SELECT to lock the rows it reads until the end of the
+	// transaction (OrmQuery::lockForUpdate())
+	abstract public function lockClause();
+
+	/**
+	 * The statement that adds $row to $table, or, when a row with the same
+	 * primary key is there, changes its columns $update (OrmTable::upsert()).
+	 * $row: column name => value, the key included; values bound on $compiler.
+	 */
+	abstract public function upsert(OrmCompiler $compiler, TableSchema $table, array $row, array $update);
+
+	// array(quoted columns, placeholders or NULL) of a row to write
+	protected function rowValues(OrmCompiler $compiler, TableSchema $table, array $row) {
+		$columns = $values = array();
+
+		foreach ($row as $name => $value) {
+			$field = $table->getField($name);
+
+			$columns[] = $this->quote($field->getName());
+			$values[] = $value === null ? 'NULL' : $compiler->bind($value, $field->getType());
+		}
+
+		return array($columns, $values);
+	}
+
 	// a value as read from a column of KPDO type $type
 	public function fetched($value, $type) {
 		return $value;
@@ -131,8 +156,11 @@ abstract class OrmDialect {
 		return ' ORDER BY ' . implode(', ', $items);
 	}
 
+	// the SELECT without order and pagination; with union(), the queries
+	// after it ($parts['union']: ' UNION ALL SELECT ...')
 	protected function body(array $parts) {
-		return 'SELECT ' . ($parts['distinct'] ? 'DISTINCT ' : '') . $this->columnList($parts) . ' ' . $parts['from'] . $parts['where'] . $parts['group'] . $parts['having'];
+		return 'SELECT ' . ($parts['distinct'] ? 'DISTINCT ' : '') . $this->columnList($parts) . ' ' . $parts['from'] . $parts['where'] . $parts['group'] . $parts['having']
+			. (isset($parts['union']) ? $parts['union'] : '');
 	}
 
 	protected static function sqls(array $args) {
@@ -211,6 +239,34 @@ final class OrmMysqlDialect extends OrmDialect {
 
 	public function lastInsertId(KPDO $connection) {
 		return $connection->lastInsertId();
+	}
+
+	public function lockClause() {
+		return ' FOR UPDATE';
+	}
+
+	/**
+	 * INSERT ... ON DUPLICATE KEY UPDATE, each value bound again (VALUES()
+	 * is deprecated on MySQL 8, the alias of a row unknown to MariaDB).
+	 * MySQL updates on a clash with any unique key, not only the primary one.
+	 */
+	public function upsert(OrmCompiler $compiler, TableSchema $table, array $row, array $update) {
+		list($columns, $values) = $this->rowValues($compiler, $table, $row);
+
+		$set = array();
+
+		foreach ($update as $name) {
+			$field = $table->getField($name);
+			$set[] = $this->quote($field->getName()) . ' = ' . ($row[$name] === null ? 'NULL' : $compiler->bind($row[$name], $field->getType()));
+		}
+
+		if (!$set) {
+			// nothing to change: the key set to itself
+			$key = $this->quote($table->getPrimaryKey()[0]->getName());
+			$set[] = "$key = $key";
+		}
+
+		return 'INSERT INTO ' . $this->quote($table->getName()) . ' (' . implode(', ', $columns) . ') VALUES (' . implode(', ', $values) . ') ON DUPLICATE KEY UPDATE ' . implode(', ', $set);
 	}
 }
 
@@ -348,6 +404,85 @@ final class OrmDb2iDialect extends OrmDialect {
 		$row = $stmt->fetch(KPDO::FETCH_ASSOC);
 
 		return $row ? $row['ID'] : null;
+	}
+
+	/**
+	 * The rows read are locked until the end of the transaction (isolation
+	 * read stability, exclusive locks). It needs commitment control: the
+	 * files journaled.
+	 */
+	public function lockClause() {
+		return ' WITH RS USE AND KEEP EXCLUSIVE LOCKS';
+	}
+
+	/**
+	 * MERGE (IBM i 7.1 and later), the values typed with CAST (a parameter
+	 * marker in VALUES has no type of its own):
+	 *
+	 *   MERGE INTO "T" AS T USING (VALUES (CAST(:p0 AS INTEGER), CAST(:p1 AS VARCHAR(50))))
+	 *   AS S ("ID", "NAME") ON T."ID" = S."ID"
+	 *   WHEN MATCHED THEN UPDATE SET "NAME" = S."NAME"
+	 *   WHEN NOT MATCHED THEN INSERT ("ID", "NAME") VALUES (S."ID", S."NAME")
+	 */
+	public function upsert(OrmCompiler $compiler, TableSchema $table, array $row, array $update) {
+		$columns = $values = $source = array();
+
+		foreach ($row as $name => $value) {
+			$field = $table->getField($name);
+			$type = $this->columnType($field);
+
+			$columns[] = $column = $this->quote($field->getName());
+			$values[] = 'CAST(' . ($value === null ? 'NULL' : $compiler->bind($value, $field->getType())) . " AS $type)";
+			$source[] = "S.$column";
+		}
+
+		$on = array();
+
+		foreach ($table->getPrimaryKey() as $field) {
+			$column = $this->quote($field->getName());
+			$on[] = "T.$column = S.$column";
+		}
+
+		$set = array();
+
+		foreach ($update as $name) {
+			$column = $this->quote($table->getField($name)->getName());
+			$set[] = "$column = S.$column";
+		}
+
+		return 'MERGE INTO ' . $this->quote($table->getName()) . ' AS T USING (VALUES (' . implode(', ', $values) . ')) AS S (' . implode(', ', $columns) . ')'
+			. ' ON ' . implode(' AND ', $on)
+			. ($set ? ' WHEN MATCHED THEN UPDATE SET ' . implode(', ', $set) : '')
+			. ' WHEN NOT MATCHED THEN INSERT (' . implode(', ', $columns) . ') VALUES (' . implode(', ', $source) . ')';
+	}
+
+	// the SQL type of a column, for CAST
+	private function columnType(FieldSchema $field) {
+		$length = (int) $field->getLength();
+
+		switch ($field->getType()) {
+			case KPDO::TYPE_SMALLINT:
+			case KPDO::TYPE_INTEGER:
+			case KPDO::TYPE_BIGINT:
+			case KPDO::TYPE_DATE:
+			case KPDO::TYPE_TIME:
+			case KPDO::TYPE_TIMESTAMP:
+				return $field->getType();
+			case KPDO::TYPE_DATETIME:
+				return 'TIMESTAMP';
+			case KPDO::TYPE_DECIMAL:
+				return 'DECIMAL(' . ($length > 0 ? $length : 31) . ', ' . (int) $field->getScale() . ')';
+			case KPDO::TYPE_REAL:
+			case KPDO::TYPE_FLOAT:
+			case KPDO::TYPE_DOUBLE:
+				return 'DOUBLE';
+			case KPDO::TYPE_CHAR:
+				return 'CHAR(' . max(1, $length) . ')';
+			case KPDO::TYPE_VARCHAR:
+				return 'VARCHAR(' . ($length > 0 ? $length : 32000) . ')';
+		}
+
+		throw new OrmException("upsert(): column {$field->getName()} of type {$field->getType()} isn't supported on DB2 for i");
 	}
 
 	// CHAR columns come back padded with blanks: as on MySQL, without them

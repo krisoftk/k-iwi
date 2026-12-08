@@ -147,6 +147,34 @@ final class TableSchema {
 	}
 
 	/**
+	 * A table that is a query (OrmQuery::fromSub(), joinSub()), on the same
+	 * connection and server as this one: $fields its columns. Read-only, not
+	 * registered (id 0), no key, no reference.
+	 *
+	 * @return TableSchema
+	 */
+	public function derived($name, array $fields) {
+		return new TableSchema($this->repository, array(
+			'id'          => 0,
+			'name'        => $name,
+			'database_id' => $this->databaseId,
+			'module_id'   => $this->moduleId,
+			'module'      => $this->module,
+			'exists'      => true,
+			'read_only'   => true,
+			'tenant'      => $this->tenant,
+			'per_tenant'  => false,
+			'schema_name' => $this->schemaName,
+			'server'      => $this->server,
+		), $fields);
+	}
+
+	// a query used as a table (see derived())
+	public function isDerived() {
+		return $this->id === 0;
+	}
+
+	/**
 	 * @return FieldSchema[] name => field, in the order of the table
 	 */
 	public function getFields() {

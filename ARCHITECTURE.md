@@ -244,6 +244,16 @@ The standard layout, which the generator also produces:
   IFNULL (→ COALESCE), NULLIF, GREATEST/LEAST (db2i scalar MAX/MIN), FLOOR, CEIL (db2i CEILING), MOD, HOUR, MINUTE,
   SECOND, DATE, ADD_DAYS/ADD_MONTHS/ADD_SECONDS (MySQL DATE_ADD INTERVAL; db2i `(d + (n) DAYS)`), DAYS_BETWEEN (DATEDIFF;
   DAYS() difference), SECONDS_BETWEEN (TIMESTAMPDIFF(SECOND); DAYS*86400 + MIDNIGHT_SECONDS difference).
+- **Queries on queries, point 3 (2.0)**: `OrmQuery` table may be an `OrmQuery` (`Orm::fromSub($q, $alias)`,
+  `joinSub`/`leftJoinSub($q, $alias, cols|Closure)`): compiled by `derivedTable()` with `OrmCompiler::sibling()` (shares
+  values and server, not names: no LATERAL), its columns a `TableSchema::derived()` (id 0, read-only, fields from the
+  select items' types); order only with limit. `selectSub($q, $alias)` = node `sub` (correlated, via `child()`;
+  `compileSubquery()` now returns sql + type). `union()`/`unionAll()` compiled into `parts['union']` (appended by
+  `OrmDialect::body()`); order by item names only; count() wraps; value(expr)/pluck(expr)/aggregates refused.
+  `lockForUpdate()` → `OrmDialect::lockClause()` (MySQL FOR UPDATE, db2i WITH RS USE AND KEEP EXCLUSIVE LOCKS),
+  refused with distinct/groups/aggregates/union/derived. `insertInto($table, $cols)` = INSERT ... SELECT on the target's
+  connection (root compiler on the target, query compiled as sibling). `OrmTable::upsert($row, $update)` →
+  `OrmDialect::upsert()`: MySQL ON DUPLICATE KEY UPDATE (values bound again), db2i MERGE with CAST-typed VALUES.
 - **Tables per tenant (2.0)**: `{tenant}` (`SchemaRepository::TENANT`) in `krs_tables.NAME` (`app_{tenant}_items`) or in
   `krs_databases.NAME` (`shop_{tenant}`, one db/library per tenant). `SchemaRepository::table($n, $module, $tenant)`:
   TableSchema per (ID, tenant), `getName()` = physical name, `getRegisteredName()` = with {tenant}, `isPerTenant()`,

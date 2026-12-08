@@ -51,15 +51,24 @@ final class OrmQuery extends OrmConditions {
 	private $limit = null;
 	private $offset = 0;
 	private $allRows = false;
+	private $unions = array();
+	private $lock = false;
 
 	/**
-	 * $table: 'name', 'name alias' or 'name AS alias'; $module: look for
-	 * the tables among the ones of this module first.
+	 * $table: 'name', 'name alias' or 'name AS alias', or an OrmQuery read
+	 * as a table, called $alias (see Orm::fromSub()); $module: look for the
+	 * tables among the ones of this module first.
 	 */
-	public function __construct(Orm $orm, $table, $module = null) {
+	public function __construct(Orm $orm, $table, $module = null, $alias = null) {
 		parent::__construct($orm, 'AND');
 
-		list($this->table, $this->alias) = self::tableSpec($table);
+		if ($table instanceof OrmQuery) {
+			$this->table = clone $table;
+			$this->alias = self::alias($alias, 'fromSub');
+		} else {
+			list($this->table, $this->alias) = self::tableSpec($table);
+		}
+
 		$this->module = $module;
 		$this->having = new OrmConditions($orm, 'AND');
 	}
@@ -111,6 +120,70 @@ final class OrmQuery extends OrmConditions {
 	// LEFT JOIN: as join(), keeping the rows without a match (their columns null)
 	public function leftJoin($table, $left = null, $right = null) {
 		return $this->addJoin('LEFT', $table, $left, $right, func_num_args());
+	}
+
+	/**
+	 * join() of a query read as a table, called $alias: its columns are
+	 * the ones it selects, by their names. The columns, or a function with
+	 * the conditions, are needed (no reference to find). The query doesn't
+	 * see the tables of this one; it's copied as it is now.
+	 *
+	 *   $totals = $this->orm->query('lines')->select('ORDER_ID', 'SUM(AMOUNT) AS TOTAL')->groupBy('ORDER_ID');
+	 *   $this->orm->query('orders o')->joinSub($totals, 't', 't.ORDER_ID', 'o.ID')->select('o.ID', 't.TOTAL')->get();
+	 */
+	public function joinSub(OrmQuery $query, $alias, $left = null, $right = null) {
+		return $this->addJoin('INNER', $query, $left, $right, func_num_args() - 1, $alias);
+	}
+
+	public function leftJoinSub(OrmQuery $query, $alias, $left = null, $right = null) {
+		return $this->addJoin('LEFT', $query, $left, $right, func_num_args() - 1, $alias);
+	}
+
+	/**
+	 * A column with the value of a query selecting one column (null when it
+	 * finds no row; an error of the database when it finds more), which can
+	 * use the tables of this one:
+	 *
+	 *   ->selectSub($this->orm->query('lines l')->select('COUNT(*) AS N')->whereColumn('l.ORDER_ID', 'o.ID'), 'LINES')
+	 */
+	public function selectSub(OrmQuery $query, $alias) {
+		$this->select[] = array('expr' => array('k' => 'sub', 'q' => clone $query), 'alias' => self::alias($alias, 'selectSub'));
+
+		return $this;
+	}
+
+	/**
+	 * The rows of $query after the ones of this query (UNION ALL), or, with
+	 * union(), the rows of both without the repeated ones (UNION). The
+	 * queries select as many columns, in the same order; the names and
+	 * types are this query's. orderBy(), limit(), offset() of this query
+	 * act on the whole: order by the names of the select items. $query has
+	 * no order, limit or lock; it's copied as it is now, and doesn't see
+	 * the tables of this one.
+	 */
+	public function unionAll(OrmQuery $query) {
+		$this->unions[] = array('query' => clone $query, 'all' => true);
+
+		return $this;
+	}
+
+	public function union(OrmQuery $query) {
+		$this->unions[] = array('query' => clone $query, 'all' => false);
+
+		return $this;
+	}
+
+	/**
+	 * The rows read by get() and first() are locked until the end of the
+	 * transaction (see Orm::transaction()): nobody else changes or locks
+	 * them meanwhile. MySQL: FOR UPDATE; DB2 for i: WITH RS USE AND KEEP
+	 * EXCLUSIVE LOCKS (the files journaled). Only for the rows of tables:
+	 * no distinct, groups, aggregates, union or query read as a table.
+	 */
+	public function lockForUpdate() {
+		$this->lock = true;
+
+		return $this;
 	}
 
 	// 'o.CUSTOMER_ID', 'YEAR(o.DATE)', or the name of a select item
@@ -218,7 +291,7 @@ final class OrmQuery extends OrmConditions {
 		$built = $this->build();
 		$select = $built['compiler']->getDialect()->select($built['parts'], $this->limit, $this->offset);
 
-		$rows = $this->run($built['compiler'], $select['sql'])->fetchAll(KPDO::FETCH_ASSOC);
+		$rows = $this->run($built['compiler'], $select['sql'] . $this->lockClause($built))->fetchAll(KPDO::FETCH_ASSOC);
 
 		return $this->rows(is_array($rows) ? $rows : array(), $built, $select['hidden']);
 	}
@@ -249,6 +322,8 @@ final class OrmQuery extends OrmConditions {
 			return $row ? self::column($row, $expression) : null;
 		}
 
+		$this->noUnion("value('$expression')", "the name of a select item");
+
 		$query = clone $this;
 		$query->select = array(array('expr' => OrmParser::expression($expression), 'alias' => 'KIWI_V'));
 
@@ -277,6 +352,8 @@ final class OrmQuery extends OrmConditions {
 			return $values;
 		}
 
+		$this->noUnion('pluck()', "names of select items");
+
 		$query = clone $this;
 		$query->select = array(array('expr' => OrmParser::expression($expression), 'alias' => 'KIWI_V'));
 
@@ -303,8 +380,9 @@ final class OrmQuery extends OrmConditions {
 		$query->order = array();
 		$query->limit = null;
 		$query->offset = 0;
+		$query->lock = false;
 
-		if (!$query->distinct && !$query->group) {
+		if (!$query->distinct && !$query->group && !$query->unions) {
 			$query->select = array(array('expr' => array('k' => 'fn', 'n' => 'COUNT', 'a' => array(), 'd' => false, 's' => true), 'alias' => 'KIWI_N'));
 
 			return (int) $query->value();
@@ -324,7 +402,7 @@ final class OrmQuery extends OrmConditions {
 		$query->order = array();
 
 		// with groups, having() may use the names of the select items
-		if (!$query->group && !$query->having->hasConditions()) {
+		if (!$query->group && !$query->having->hasConditions() && !$query->unions) {
 			$query->select = array(array('expr' => array('k' => 'num', 'v' => '1'), 'alias' => 'KIWI_X'));
 		}
 
@@ -362,7 +440,7 @@ final class OrmQuery extends OrmConditions {
 			$params[$param['name']] = $param['value'];
 		}
 
-		return array('sql' => $select['sql'], 'params' => $params);
+		return array('sql' => $select['sql'] . $this->lockClause($built), 'params' => $params);
 	}
 
 	// ------------------------------------------------------------------ writing
@@ -459,6 +537,68 @@ final class OrmQuery extends OrmConditions {
 		return $this->runWrite($compiler, 'DELETE FROM ' . $compiler->getDialect()->quote($schema->getName()));
 	}
 
+	/**
+	 * Adds to $table the rows of this query (INSERT INTO ... SELECT), each
+	 * select item into the column of $table with its name, or into the
+	 * columns $columns, in order. The values come from the database and
+	 * aren't validated. $table is on the same server as the tables of the
+	 * query; no order, limit or lock. Returns the number of rows added.
+	 *
+	 *   $this->orm->query('orders o')->select('o.ID', 'o.TOTAL AS AMOUNT')
+	 *       ->where('o.YEAR', 2020)->insertInto('orders_archive');
+	 */
+	public function insertInto($table, ?array $columns = null) {
+		if ($this->order || $this->limit !== null || $this->offset > 0 || $this->lock) {
+			throw new OrmException("insertInto(): the query has no order, limit, offset or lock");
+		}
+
+		$target = $this->schemaOf($table);
+
+		if ($target->isReadOnly()) {
+			throw new OrmException("{$target->getName()} is read-only");
+		}
+
+		$root = new OrmCompiler($this->orm->dialect($target), $target);
+		$dialect = $root->getDialect();
+		$built = $this->build($root, false);
+		$items = $built['parts']['columns'];
+
+		if ($columns === null) {
+			$columns = array();
+
+			foreach ($items as $item) {
+				$columns[] = $item['name'];
+			}
+		} elseif (count($columns) !== count($items)) {
+			throw new OrmException("insertInto(): " . count($columns) . " columns for " . count($items) . " select items");
+		}
+
+		$names = array();
+
+		foreach ($columns as $name) {
+			$field = is_string($name) ? $target->getField($name) : null;
+
+			if (!$field) {
+				throw new OrmException("insertInto(): no column " . (is_string($name) ? $name : gettype($name)) . " in {$target->getName()}");
+			}
+
+			$names[] = $dialect->quote($field->getName());
+		}
+
+		if (count(array_unique(array_map('strtolower', $names))) !== count($names)) {
+			throw new OrmException("insertInto(): a column of {$target->getName()} given twice");
+		}
+
+		$select = $dialect->select($built['parts'], null, 0);
+		$connection = $target->getConnection();
+
+		if (!$connection) {
+			throw new OrmException("No connection for {$target->getName()}");
+		}
+
+		return $this->execute($connection, $root, 'INSERT INTO ' . $dialect->quote($target->getName()) . ' (' . implode(', ', $names) . ') ' . $select['sql'])->rowCount();
+	}
+
 	// ------------------------------------------------------------------ internals
 
 	// $name is the output name of an item of select() (alias or column)
@@ -491,8 +631,8 @@ final class OrmQuery extends OrmConditions {
 	 * every database takes in a subquery.
 	 */
 	public function compileSubquery(OrmCompiler $parent, $exists) {
-		if ($this->order || $this->limit !== null || $this->offset > 0) {
-			throw new OrmException("A subquery has no order, limit or offset");
+		if ($this->order || $this->limit !== null || $this->offset > 0 || $this->lock) {
+			throw new OrmException("A subquery has no order, limit, offset or lock");
 		}
 
 		$query = clone $this;
@@ -508,12 +648,49 @@ final class OrmQuery extends OrmConditions {
 		}
 
 		$select = $built['compiler']->getDialect()->select($built['parts'], null, 0);
+		$types = array_values($built['types']);
 
-		return $select['sql'];
+		return array('sql' => $select['sql'], 'type' => $types[0]);
 	}
 
-	private function addJoin($type, $table, $left, $right, $args) {
-		list($name, $alias) = self::tableSpec($table);
+	/**
+	 * This query read as a table called $alias in another (fromSub(),
+	 * joinSub()): array('sql' => its SELECT, 'schema' => TableSchema with
+	 * its columns). Order only with a limit (rows without one have none).
+	 */
+	private function derivedTable(OrmCompiler $outer, $alias) {
+		if ($this->lock) {
+			throw new OrmException("$alias: a query read as a table has no lock");
+		}
+
+		if ($this->order && $this->limit === null && $this->offset === 0) {
+			throw new OrmException("$alias: a query read as a table has an order only with limit()");
+		}
+
+		$built = $this->build($outer, false);
+		$select = $built['compiler']->getDialect()->select($built['parts'], $this->limit, $this->offset);
+		$fields = array();
+		$position = 0;
+
+		foreach ($built['types'] as $name => $type) {
+			$fields[] = new FieldSchema(array('name' => $name, 'type' => $type !== null ? $type : KPDO::TYPE_VARCHAR, 'nullable' => true, 'position' => ++$position));
+		}
+
+		return array('sql' => $select['sql'], 'schema' => $this->mainSchema()->derived($alias, $fields));
+	}
+
+	// $table: a name ('name alias'), or an OrmQuery with $alias (joinSub())
+	private function addJoin($type, $table, $left, $right, $args, $subAlias = null) {
+		if ($table instanceof OrmQuery) {
+			$name = clone $table;
+			$alias = self::alias($subAlias, 'joinSub');
+
+			if ($args < 2) {
+				throw new OrmException("joinSub($alias): give the columns, or a function with the conditions");
+			}
+		} else {
+			list($name, $alias) = self::tableSpec($table);
+		}
 
 		$on = null;
 
@@ -562,27 +739,50 @@ final class OrmQuery extends OrmConditions {
 		return $this->orm->schemaOf($name, $this->module);
 	}
 
+	// the table whose connection runs the query: the first one, or the
+	// first one of the query read as a table
+	private function mainSchema() {
+		return $this->table instanceof OrmQuery ? $this->table->mainSchema() : $this->schemaOf($this->table);
+	}
+
+	/**
+	 * The schema and the SQL of a table of the FROM: a registered table, or
+	 * a query read as a table (compiled on $compiler's values).
+	 */
+	private function fromTable(OrmCompiler $compiler, $table, $alias) {
+		if ($table instanceof OrmQuery) {
+			$derived = $table->derivedTable($compiler, $alias);
+
+			return array($derived['schema'], '(' . $derived['sql'] . ')');
+		}
+
+		$schema = $this->schemaOf($table);
+
+		return array($schema, $compiler->tableSql($schema));
+	}
+
 	/**
 	 * Compiles the SELECT: array('compiler' => OrmCompiler, 'parts' => for
 	 * OrmDialect::select(), 'types' => output name => KPDO type).
 	 */
-	private function build(?OrmCompiler $parent = null) {
-		$schema = $this->schemaOf($this->table);
-		$compiler = $parent ? $parent->child($schema) : new OrmCompiler($this->orm->dialect($schema), $schema);
+	private function build(?OrmCompiler $parent = null, $sees = true) {
+		$schema = $this->mainSchema();
+		$compiler = $parent ? ($sees ? $parent->child($schema) : $parent->sibling($schema)) : new OrmCompiler($this->orm->dialect($schema), $schema);
 		$dialect = $compiler->getDialect();
 
-		$compiler->addTable($schema, $this->alias, $dialect->quote($this->alias));
-		$from = 'FROM ' . $compiler->tableSql($schema) . ' AS ' . $dialect->quote($this->alias);
+		list($first, $sql) = $this->fromTable($compiler, $this->table, $this->alias);
+		$compiler->addTable($first, $this->alias, $dialect->quote($this->alias));
+		$from = 'FROM ' . $sql . ' AS ' . $dialect->quote($this->alias);
 
 		foreach ($this->joins as $join) {
-			$joined = $this->schemaOf($join['table']);
+			list($joined, $sql) = $this->fromTable($compiler, $join['table'], $join['alias']);
 
 			if ($join['conditions'] !== null) {
 				$compiler->addTable($joined, $join['alias'], $dialect->quote($join['alias']));
 				$condition = $join['conditions']->compileConditions($compiler);
 
 				if ($condition === null) {
-					throw new OrmException("join({$join['table']}): no conditions");
+					throw new OrmException("join({$join['alias']}): no conditions");
 				}
 
 				$on = array($condition);
@@ -598,7 +798,7 @@ final class OrmQuery extends OrmConditions {
 				}
 			}
 
-			$from .= ' ' . $join['type'] . ' JOIN ' . $compiler->tableSql($joined) . ' AS ' . $dialect->quote($join['alias']) . ' ON ' . implode(' AND ', $on);
+			$from .= ' ' . $join['type'] . ' JOIN ' . $sql . ' AS ' . $dialect->quote($join['alias']) . ' ON ' . implode(' AND ', $on);
 		}
 
 		$where = $this->compileConditions($compiler);
@@ -718,6 +918,10 @@ final class OrmQuery extends OrmConditions {
 				}
 			}
 
+			if ($name === null && $this->unions) {
+				throw new OrmException("With union(), order by the names of the select items");
+			}
+
 			$order[] = array('sql' => $compiled['sql'], 'name' => $name, 'dir' => $item['dir']);
 		}
 
@@ -729,9 +933,29 @@ final class OrmQuery extends OrmConditions {
 			$columns[] = array('sql' => $item['sql'], 'name' => $item['name']);
 		}
 
+		// the queries of union(): their own names, the values of this one
+		$union = '';
+
+		foreach ($this->unions as $entry) {
+			$query = $entry['query'];
+
+			if ($query->order || $query->limit !== null || $query->offset > 0 || $query->lock || $query->unions) {
+				throw new OrmException("A query of union() has no order, limit, lock or union of its own: give them to the first");
+			}
+
+			$other = $query->build($compiler, false);
+
+			if (count($other['parts']['columns']) !== count($columns)) {
+				throw new OrmException("union(): " . count($columns) . " columns in the first query, " . count($other['parts']['columns']) . " in another");
+			}
+
+			$union .= ' UNION ' . ($entry['all'] ? 'ALL ' : '') . $dialect->select($other['parts'], null, 0)['sql'];
+		}
+
 		return array(
 			'compiler' => $compiler,
 			'types'    => $types,
+			'grouped'  => $aggregated || $this->distinct || (bool) $this->unions,
 			'parts'    => array(
 				'distinct' => $this->distinct,
 				'columns'  => $columns,
@@ -740,6 +964,7 @@ final class OrmQuery extends OrmConditions {
 				'group'    => $group ? ' GROUP BY ' . implode(', ', $group) : '',
 				'having'   => $having !== null ? ' HAVING ' . $having : '',
 				'order'    => $order,
+				'union'    => $union,
 			),
 		);
 	}
@@ -804,8 +1029,11 @@ final class OrmQuery extends OrmConditions {
 			throw new OrmException("$function() over the whole query: with groupBy(), select('$function(...) AS NAME') instead");
 		}
 
+		$this->noUnion("$function()", "fromSub() with the union, then $function()");
+
 		$query = clone $this;
 		$query->order = array();
+		$query->lock = false;
 		$query->select = array(array('expr' => array('k' => 'fn', 'n' => $function, 'a' => array(OrmParser::expression($expression)), 'd' => false, 's' => false), 'alias' => 'KIWI_V'));
 
 		$row = $query->first();
@@ -838,8 +1066,8 @@ final class OrmQuery extends OrmConditions {
 	}
 
 	private function writable($what) {
-		if ($this->joins || $this->select || $this->distinct || $this->group || $this->having->hasConditions() || $this->order || $this->limit !== null || $this->offset > 0) {
-			throw new OrmException("$what() works on the rows of one table: no join, select, group, order or limit (a condition with a subquery instead)");
+		if ($this->joins || $this->select || $this->distinct || $this->group || $this->having->hasConditions() || $this->order || $this->limit !== null || $this->offset > 0 || $this->unions || $this->lock || !is_string($this->table)) {
+			throw new OrmException("$what() works on the rows of one table: no join, select, group, order, limit, union, lock or query read as a table (a condition with a subquery instead)");
 		}
 
 		$schema = $this->schemaOf($this->table);
@@ -871,12 +1099,17 @@ final class OrmQuery extends OrmConditions {
 	}
 
 	private function run(OrmCompiler $compiler, $sql) {
-		$connection = $this->schemaOf($this->table)->getConnection();
+		$schema = $this->mainSchema();
+		$connection = $schema->getConnection();
 
 		if (!$connection) {
-			throw new OrmException("No connection for {$this->table}");
+			throw new OrmException("No connection for {$schema->getName()}");
 		}
 
+		return $this->execute($connection, $compiler, $sql);
+	}
+
+	private function execute(KPDO $connection, OrmCompiler $compiler, $sql) {
 		$stmt = $connection->prepare($sql);
 		$params = $compiler->getParams();
 
@@ -888,6 +1121,40 @@ final class OrmQuery extends OrmConditions {
 		$stmt->execute();
 
 		return $stmt;
+	}
+
+	// what lockForUpdate() adds to the SELECT, '' without it
+	private function lockClause(array $built) {
+		if (!$this->lock) {
+			return '';
+		}
+
+		if ($built['grouped'] || !is_string($this->table)) {
+			throw new OrmException("lockForUpdate(): only the rows of tables, without distinct, groups, aggregates or union");
+		}
+
+		foreach ($this->joins as $join) {
+			if (!is_string($join['table'])) {
+				throw new OrmException("lockForUpdate(): no query read as a table");
+			}
+		}
+
+		return $built['compiler']->getDialect()->lockClause();
+	}
+
+	private function noUnion($what, $instead) {
+		if ($this->unions) {
+			throw new OrmException("$what on a query with union(): $instead");
+		}
+	}
+
+	// the alias of a query read as a table or of a select item
+	private static function alias($alias, $what) {
+		if (!is_string($alias) || !preg_match('/^[A-Za-z_$#@][A-Za-z0-9_$#@]*$/', $alias)) {
+			throw new OrmException("$what(): an alias is needed (letters, digits, _), not " . (is_string($alias) ? "'$alias'" : gettype($alias)));
+		}
+
+		return $alias;
 	}
 
 	// 'name', 'name alias', 'name AS alias' => array(name, alias); a name

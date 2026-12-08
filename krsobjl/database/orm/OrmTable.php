@@ -199,6 +199,72 @@ final class OrmTable {
 	}
 
 	/**
+	 * Adds the row or, when one with the same primary key is there, changes
+	 * it: the columns $update of $row (by default all the ones given that
+	 * aren't of the key; array(): none, the row stays as it is). One
+	 * statement (MySQL: INSERT ... ON DUPLICATE KEY UPDATE, DB2 for i:
+	 * MERGE). The row is validated as for insert(), and gives every column
+	 * of the primary key. Returns its key, as insert() does.
+	 *
+	 * On MySQL a clash with another unique key of the table changes that
+	 * row instead: upsert() is for tables whose only unique key is the
+	 * primary one.
+	 */
+	public function upsert(array $row, ?array $update = null) {
+		$this->writable();
+
+		$row = $this->canonical($row);
+		$errors = $this->schema->validate($row, true);
+
+		if ($errors) {
+			throw new OrmValidationException($this->getName(), $errors);
+		}
+
+		$key = $this->schema->getPrimaryKey();
+
+		if (!$key) {
+			throw new OrmException("upsert(): {$this->getName()} has no primary key");
+		}
+
+		$keyNames = array();
+
+		foreach ($key as $field) {
+			if (!isset($row[$field->getName()])) {
+				throw new OrmException("upsert(): a value for {$field->getName()} (primary key of {$this->getName()}) is needed");
+			}
+
+			$keyNames[] = $field->getName();
+		}
+
+		if ($update === null) {
+			$update = array_values(array_diff(array_keys($row), $keyNames));
+		} else {
+			foreach ($update as $i => $name) {
+				$field = $this->field($name);
+
+				if (!array_key_exists($field->getName(), $row) || in_array($field->getName(), $keyNames, true)) {
+					throw new OrmException("upsert(): $name to update is a column of the row, not of the key");
+				}
+
+				$update[$i] = $field->getName();
+			}
+
+			$update = array_values(array_unique($update));
+		}
+
+		$dialect = $this->orm->dialect($this->schema);
+		$compiler = new OrmCompiler($dialect, $this->schema);
+
+		$this->execute($compiler, $dialect->upsert($compiler, $this->schema, $row, $update));
+
+		if (count($key) === 1) {
+			return $row[$keyNames[0]];
+		}
+
+		return array_intersect_key($row, array_flip($keyNames));
+	}
+
+	/**
 	 * Changes the columns given of the row with this key, after validating
 	 * them (OrmValidationException). Returns the number of rows changed (0
 	 * also when the values were the same already).
@@ -238,15 +304,7 @@ final class OrmTable {
 			$values[] = $value === null ? 'NULL' : $compiler->bind($value, $field->getType());
 		}
 
-		$stmt = $connection->prepare('INSERT INTO ' . $dialect->quote($this->getName()) . ' (' . implode(', ', $columns) . ') VALUES (' . implode(', ', $values) . ')');
-		$params = $compiler->getParams();
-
-		// bindParam() keeps a reference: each value has its own slot
-		foreach ($params as $i => $param) {
-			$stmt->bindParam($param['name'], $params[$i]['value'], $param['type']);
-		}
-
-		$stmt->execute();
+		$this->execute($compiler, 'INSERT INTO ' . $dialect->quote($this->getName()) . ' (' . implode(', ', $columns) . ') VALUES (' . implode(', ', $values) . ')');
 
 		$auto = $this->schema->getAutoIncrementField();
 
@@ -276,6 +334,20 @@ final class OrmTable {
 	}
 
 	// ------------------------------------------------------------------ internals
+
+	private function execute(OrmCompiler $compiler, $sql) {
+		$stmt = $this->connection()->prepare($sql);
+		$params = $compiler->getParams();
+
+		// bindParam() keeps a reference: each value has its own slot
+		foreach ($params as $i => $param) {
+			$stmt->bindParam($param['name'], $params[$i]['value'], $param['type']);
+		}
+
+		$stmt->execute();
+
+		return $stmt;
+	}
 
 	private function connection() {
 		$connection = $this->schema->getConnection();
