@@ -1,0 +1,501 @@
+# K-iwi 2.0: installazione e manuale
+
+Aggiornato al 9 dicembre 2026 · [English version](en_MANUAL.md)
+
+## Cos'è K-iwi 2.0
+
+K-iwi è un framework PHP MVC per applicazioni gestionali, rilasciato da Krisoft con licenza GNU GPL 3.0. La 2.0 è il ramo `2.0` del repository `krisoftk/k-iwi1`, ancora in sviluppo: contiene tutto quello che c'è nella 1.x (1.0.0, 1.0.1, 1.1.0, 1.1.1) più lo schema delle tabelle, l'ORM, le tabelle per azienda e la policy sull'SQL scritto a mano.
+
+Questa guida spiega in parole semplici come installarla da zero e come usare le funzioni. Il riferimento completo, in inglese, resta il [`README.md`](../README.md) nella radice del progetto; [`ARCHITECTURE.md`](../ARCHITECTURE.md) è la mappa del codice.
+
+| Cartella | Cosa contiene | Pubblica sul web |
+| --- | --- | --- |
+| `krsobjp/` | Punti d'ingresso (`index.php` sito, `admin.php` amministrazione, `install/`), temi, JavaScript | Sì, è l'unica |
+| `krsobjl/` | Librerie del framework: sistema, database (KPDO, schema, ORM), utilità | No |
+| `krsobjm/` | Moduli: quelli del framework (`admin`, `common`, `standard`, `error`, `install`) e i tuoi | No |
+| `config/` | `config.ini` (database e impostazioni), `installed.ini` (indirizzo dell'installazione) | No |
+| `tools/` | Strumenti da riga di comando: `cli.php`, `upgrade.php`, `api_key.php`, `check_sql.php` | No |
+| `logs/`, `sessions/`, `backup/` | Log degli errori, sessioni su file, backup del database | No |
+| `krsobjd/` | Documentazione, compresa questa guida | No |
+
+## Requisiti
+
+Serve un server con Apache 2.4, PHP 8.0 o superiore e un database MySQL/MariaDB oppure DB2 for IBM i raggiungibile via ODBC.
+
+| Componente | Requisito | Note |
+| --- | --- | --- |
+| Web server | Apache 2.4 o superiore | PHP come modulo (mod_php) o PHP-FPM |
+| PHP | 8.0 o superiore | Sviluppato e provato su PHP 8.4 |
+| Estensioni PHP | `mysqli` per MySQL/MariaDB, `pdo_odbc` per ODBC; `zlib` e `iconv` | `zlib` e `iconv` servono per ZIP, fogli di calcolo, PDF e compressione |
+| Database | MySQL o MariaDB (provato su MariaDB 11.8) | Charset `utf8mb4` |
+| Database alternativo | DB2 for IBM i 7.1 o superiore via ODBC | L'ORM scrive l'SQL di DB2; le prove finora sono su un'emulazione, non su un IBM i reale |
+
+Lo scheduler lanciato da riga di comando richiede `exec()` abilitata in PHP (`popen()` su Windows).
+
+## Installazione da zero
+
+L'installazione si fa in sette passi: copiare i file, puntare Apache su `krsobjp/`, creare il database, compilare `config.ini`, lanciare l'installer e cambiare la password di `admin`.
+
+1. **Scarica il ramo 2.0** sul server, fuori dalla cartella web pubblica:
+
+   ```sh
+   git clone -b 2.0 https://github.com/krisoftk/k-iwi1.git /var/www/k-iwi
+   ```
+
+2. **Punta Apache su `krsobjp/`**, l'unica cartella pubblica. Tutto il resto (configurazione, librerie, moduli, log) resta fuori dalla radice del sito:
+
+   ```apache
+   DocumentRoot /var/www/k-iwi/krsobjp
+   <Directory /var/www/k-iwi/krsobjp>
+       Options FollowSymLinks
+       AllowOverride All
+       Require all granted
+   </Directory>
+   ```
+
+   Non mettere altro dentro `krsobjp/` (backup, esportazioni, copie della configurazione): chiunque potrebbe scaricarlo. Con nginx, IIS o il server integrato di PHP gli `.htaccess` di protezione non valgono, quindi la DocumentRoot deve essere per forza `krsobjp/`.
+
+3. **Dai i permessi di scrittura** all'utente del web server su `config/`, `logs/`, `sessions/` e `backup/`. Durante lo sviluppo, se usi il generatore di codice, anche su `krsobjm/`.
+
+4. **Crea un database vuoto** in `utf8mb4`:
+
+   ```sql
+   CREATE DATABASE kiwi CHARACTER SET utf8mb4;
+   ```
+
+5. **Compila la sezione `[database]` di `config/config.ini`.** I valori nel file sono solo segnaposto:
+
+   ```ini
+   [database]
+   database.driver = "mysql"        ; mysql per MySQL/MariaDB, odbc per gli altri
+   database.host = "127.0.0.1"
+   database.port = ""
+   database.user = "utente"
+   database.password = "password"
+   database.name = "kiwi"
+   database.sql_mode = ""           ; facoltativo, es. NO_ENGINE_SUBSTITUTION
+   ```
+
+6. **Lancia l'installer** aprendo `https://tuoserver/install/index.php` con il nome host definitivo del sito: l'installer lo salva in `config/installed.ini`. Se la pagina risponde `OK` l'installazione è fatta; una pagina bianca o un altro messaggio indicano un errore in `config.ini` o nel log di PHP. Dopo l'installazione l'installer risponde 403.
+
+7. **Entra nell'amministrazione** su `https://tuoserver/admin.php` con `admin` / `admin` e cambia subito la password: il framework lo impone al primo accesso. Il sito utente è su `https://tuoserver/`.
+
+Finché l'installer non è stato lanciato, chi apre quella pagina installa K-iwi e sceglie la password di `admin`. Lancialo appena i file sono sul server, oppure tieni il server irraggiungibile fino a quel momento.
+
+**Controlli finali.** Le due pagine `https://tuoserver/` e `https://tuoserver/admin.php` rispondono, `logs/error.txt` non contiene errori nuovi, e `php tools/check_sql.php` termina con codice 0.
+
+## Aggiornare un'installazione esistente
+
+Un database 1.x, o anche precedente alla 1.0, si aggiorna sul posto con `tools/upgrade.php`, senza reinstallare: prima un rapporto, poi le modifiche solo con `--apply`.
+
+```sh
+php tools/upgrade.php --database=<nome>            # solo rapporto
+php tools/upgrade.php --database=<nome> --apply    # rapporto e aggiornamento
+```
+
+Provalo prima su una copia e fai un backup prima di lanciarlo sul database vero. Su una copia serve `--repoint=<originale>`, altrimenti le righe di `krs_databases` puntano ancora all'originale e `--apply` si rifiuta di partire.
+
+**Da 1.x a 2.0**, `upgrade.php`:
+
+- scrive `config/installed.ini` dal vecchio `krsobjp/globals.php`; poi i due vecchi `globals.php` si possono cancellare;
+- allunga `krs_databases.PASSWORD` a 255 caratteri;
+- aggiunge le colonne dei metadati (`REF_TABLE`, `REF_FIELD`, `VALIDATION` in `krs_fields`; `IS_READ_ONLY`, `ALIAS`, `IS_ACTIVE` in `krs_tables` e `krs_databases`; `BASE_VALIDATION` in `krs_types`) e la colonna `DIALECT` delle connessioni;
+- aggiunge la tabella `krs_users_ip_rules` per l'accesso per IP.
+
+Finché non lo lanci, il framework funziona lo stesso senza quelle colonne.
+
+L'amministrazione ora sta in `admin.php`: il vecchio indirizzo `admin/` rimanda lì. Se Apache proteggeva la cartella `/admin/` con password o IP consentiti, sposta la regola su `admin.php`.
+
+**Da prima della 1.0** (0.6 e versioni con le stesse tabelle `krs_`), lo stesso comando aggiunge colonne, chiavi e tabelle della 1.0 e converte le tabelle `krs_` in `utf8mb4`; con `--all-tables` converte anche quelle dei moduli. Gli ID di utenti, gruppi, programmi e menu non cambiano, e le vecchie password diventano bcrypt al primo accesso. Il rapporto segnala controller senza programma, programmi senza controller, utenti senza gruppo e permessi incompleti. `--sync-programs=<modulo>` registra i programmi che l'installer del modulo elenca e il database non ha.
+
+## L'amministrazione
+
+L'amministrazione (`admin.php`) gestisce chi entra e cosa vede: utenti, gruppi con i permessi per programma, moduli installati, lingue, temi, impostazioni e strumenti.
+
+| Voce di menu | A cosa serve |
+| --- | --- |
+| Utenti | Crea e modifica gli utenti: nome, username, email, password, stato, gruppi, modulo, lingua. "Accesso IP" limita l'utente a indirizzi o reti (IPv4 e IPv6) |
+| Gruppi utente | Per ogni programma assegna i livelli **Lettura** (elenco, ricerca), **Scrittura** (nuovo, modifica) e **Cancellazione** |
+| Estensioni > Moduli | Installa e disinstalla i moduli; l'installazione crea le voci di menu e i programmi del modulo |
+| Sistema > Impostazioni | Modifica `config/config.ini` con un modulo per sezione o con un editor di testo; prima di salvare controlla il file e prova la connessione, e tiene le ultime 10 copie in `config/backup/` |
+| Sistema > Temi | Attiva il tema del sito o dell'admin e segnala i file che mancano |
+| Sistema > Lingue | Aggiunge e modifica le lingue; i testi viaggiano come un unico file JSON da scaricare, tradurre e ricaricare |
+| Strumenti > Generatore | Scrive un modulo CRUD per una tabella registrata |
+| Strumenti > Importa Tabelle | Registra connessioni ad altri database (con il dialetto: MySQL o DB2 for i) e le loro tabelle |
+| Strumenti > Backup / Ripristino | Salva e ripristina le tabelle del database del framework |
+| Strumenti > Log errori | Mostra `logs/error.txt` |
+
+Il flusso tipico per dare accesso a una nuova funzione:
+
+1. installa il modulo da **Estensioni > Moduli**: nascono programmi e voci di menu;
+2. in **Gruppi utente** assegna al gruppo i livelli sul nuovo programma;
+3. in **Utenti** metti l'utente nel gruppo.
+
+Ogni utente vede nel menu, e può aprire, solo quello che i suoi gruppi permettono, anche se scrive l'indirizzo a mano. Ogni modifica fatta nell'admin finisce in `logs/audit.txt`: chi, da quale indirizzo, quale pagina, mai password o dati personali.
+
+## Scrivere un modulo
+
+Un modulo è una cartella in `krsobjm/<modulo>/` con controller, model, viste, lingue e un installer; il modo più rapido per partire è farlo scrivere dal generatore e poi modificarlo.
+
+```
+krsobjm/ordini/
+  controller/ordini.php          class ControllerOrdiniOrdini extends Controller
+  model/ordini.php               class ModelOrdiniOrdini extends Model
+  view/ordini.tpl                PHP semplice (o view/themes/<tema>/ordini.tpl)
+  language/italian/ordini.php    $_['chiave'] = 'testo';
+  installation/install.php       class OrdiniInstall extends Install
+  sql/                           query con nome, solo se servono
+```
+
+**Rotte.** L'indirizzo `index.php?route=ordini/ordini/salva` esegue `ControllerOrdiniOrdini::salva()` nel file `krsobjm/ordini/controller/ordini.php`; senza metodo esegue `index()`. Nel controller `$this->load->model('ordini/ordini')` carica il model, poi disponibile come `$this->model_ordini_ordini`.
+
+**Cosa c'è a disposizione** in controller e model: `$this->orm` e `$this->schema` per il database, `$this->request`, `$this->session`, `$this->user`, `$this->language`, `$this->config`, `$this->log`. I valori dal database vanno stampati con `esc()`, e con `json_encode()` dentro JavaScript.
+
+**Installer.** La classe in `installation/install.php` estende `Install` e usa `createModule`, `createTable`, `createProg`, `createMenu`, `insertGroups` per creare tabelle, programmi e voci di menu. Lo esegue **Estensioni > Moduli**; un modulo con installer ma non installato non è raggiungibile, anche se i file ci sono.
+
+**Permessi.** L'accesso appartiene al controller: conta qualunque programma registrato su di esso, e il metodo decide il livello richiesto.
+
+| Metodo | Livello richiesto |
+| --- | --- |
+| `index` e metodi che iniziano con `autocomplete`, `get`, `search`, `list`, `view` | Lettura |
+| Metodi che iniziano con `delete` | Cancellazione |
+| Tutti gli altri | Scrittura |
+
+Un controller può dichiararlo esplicitamente; `'login'` apre il metodo a qualunque utente collegato:
+
+```php
+class ControllerOrdiniOrdini extends Controller {
+	const ACCESS = array('export' => 'read', 'ping' => 'login');
+}
+```
+
+Un controller senza alcun programma registrato è rifiutato, salvo i metodi `'login'`: i programmi si registrano nell'installer.
+
+**Database.** Un modulo nuovo legge e scrive solo con `$this->orm` (sezioni seguenti). L'SQL scritto a mano con KPDO funziona ancora, ma con la policy predefinita `warn` finisce nel log; vedi la sezione sulla policy.
+
+## Lo schema: tabelle, colonne, connessioni
+
+`$this->schema` descrive ogni tabella registrata in `krs_tables`, con la struttura letta dal database su cui la tabella sta davvero; l'ORM lavora solo su tabelle registrate.
+
+**Registrare una tabella.** Le tabelle del framework e quelle create dagli installer sono già registrate. Le altre si registrano da **Strumenti > Importa Tabelle**, che aggiunge anche la connessione (`krs_databases`) quando la tabella sta su un altro database. Ogni connessione ha un dialetto: `mysql` per MySQL/MariaDB, `db2i` per DB2 for IBM i.
+
+```php
+$t = $this->schema->table('ordini');          // null se non registrata
+$t->getSinglePrimaryKey();                      // la chiave, null se composta o assente
+foreach ($t->getFields() as $nome => $campo) {
+	$campo->getType(); $campo->getLength(); $campo->isNullable(); $campo->isRequired(); $campo->getDefault();
+}
+```
+
+**Metadati che il database non conosce**, tutti facoltativi:
+
+| Cosa | Come | Effetto |
+| --- | --- | --- |
+| Riferimento a un'altra tabella | `setFieldMetadata('ordini', 'CLIENTE_ID', array('ref_table' => 'clienti'))` | `parent()` e `join()` senza condizione la usano |
+| Regole di validazione | `setFieldMetadata('ordini', 'EMAIL', array('validation' => 'required\|email\|maxlength:100'))` | Controllate prima di ogni scrittura |
+| Regole per tipo | `setTypeValidation(KPDO::TYPE_INTEGER, 'min:0')` | Valgono per ogni colonna di quel tipo |
+| Alias | `setTableOptions('t_ordini', array('alias' => 'ordini'))` | La tabella si trova anche con il secondo nome |
+| Sola lettura | `setTableOptions('ordini', array('read_only' => true))` | L'ORM non ci scrive |
+| Disattivata | `setTableOptions('ordini', array('active' => false))` | L'ORM la rifiuta; vale anche per una connessione con `setDatabaseOptions()` |
+
+Le regole disponibili sono `required`, `email`, `url`, `integer`, `numeric`, `date`, `datetime`, `time`, `min:N`, `max:N`, `minlength:N`, `maxlength:N`, `in:a,b,c`. Un valore vuoto passa tutte le regole tranne `required`. `$t->validate($riga, true)` restituisce gli errori senza scrivere nulla.
+
+**Password delle altre connessioni.** In `krs_databases.PASSWORD` si può scrivere `env:NOME_VARIABILE` o `file:/percorso/assoluto` invece della password, così la password non finisce nei backup del database.
+
+## L'ORM: leggere e scrivere righe
+
+`$this->orm` legge e scrive le righe delle tabelle registrate senza scrivere SQL, e produce l'SQL giusto per MySQL/MariaDB o per DB2 for i: lo stesso model funziona su entrambi. Le righe sono semplici array colonna => valore.
+
+**Una tabella, per chiave o per condizione:**
+
+```php
+$ordini = $this->orm->table('ordini');
+
+$o      = $ordini->find($id);                                  // null se non c'è
+$aperti = $ordini->findBy(array('STATO' => 'aperto', 'TOTALE >=' => 100), 'DATA DESC', 20, 40);
+$n      = $ordini->count(array('CLIENTE_ID' => $cliente));
+$cli    = $ordini->parent($o, 'CLIENTE_ID');                    // la riga del cliente
+
+try {
+	$id = $ordini->insert(array('CLIENTE_ID' => $cliente, 'TOTALE' => '99.90'));
+	$ordini->update($id, array('STATO' => 'pagato'));
+	$ordini->delete($id);
+} catch (OrmValidationException $e) {
+	$testi = $e->getMessages($this->language);                 // colonna => messaggio per l'utente
+}
+```
+
+Nelle condizioni `null` diventa `IS NULL`, una lista diventa `IN`, e dopo il nome può seguire un operatore (`'TOTALE >='`, `'NOME LIKE'`, `'ID NOT IN'`).
+
+**Query su più tabelle:**
+
+```php
+$righe = $this->orm->query('ordini o')
+	->select('o.ID', 'o.DATA', 'c.NOME AS CLIENTE')
+	->join('clienti c', 'c.ID', 'o.CLIENTE_ID')         // o ->join('clienti c'): usa il riferimento
+	->where('o.STATO', 'aperto')
+	->where('o.DATA BETWEEN', array($da, $a))
+	->whereAny(function ($q) {                           // ( ... OR ... )
+		$q->where('c.NAZIONE', 'IT')->where('o.TOTALE >=', 1000);
+	})
+	->orderBy('o.DATA DESC')
+	->forPage($pagina, 20)
+	->get();                                             // anche first(), value(), pluck(), exists()
+
+$totale = $this->orm->query('ordini')->where('STATO', 'pagato')->sum('TOTALE');
+```
+
+| Cosa | Metodi |
+| --- | --- |
+| Condizioni | `where`, `whereAny`, `whereAll`, `whereNot`, `whereColumn`, `whereExists`, `whereNotExists`; operatori `=`, `<>`, `<`, `<=`, `>`, `>=`, `LIKE`, `IN`, `BETWEEN` e le forme `NOT`, più `CONTAINS`, `STARTS WITH`, `ENDS WITH` |
+| Condizione intera in testo | `where("o.TOTALE > o.PAGATO OR o.NOTA IS NULL")`, anche in `having()` |
+| Join | `join`, `leftJoin` con due colonne, una lista di coppie, niente (riferimento registrato) o una funzione con le condizioni dell'`ON` |
+| Gruppi e ordine | `groupBy`, `having`, `orderBy`, `limit`, `offset`, `forPage`, `distinct` |
+| Aggregati | `count`, `sum`, `avg`, `min`, `max` |
+| Valori da PHP in un'espressione | `$this->orm->expr('PREZZO * ? > MAX', $cambio)` |
+| Modifiche per condizione | `update`, `increment`, `decrement`, `delete`; senza condizioni rifiutano, salvo `allRows()` |
+| Più righe insieme | `table('righe')->insertMany($righe)`: tutte validate, poi tutte o nessuna |
+| Vedere l'SQL | `toSql()` |
+
+**Espressioni e funzioni ammesse:** `CASE WHEN`, `IF()`, `CAST()`, `UPPER`, `LOWER`, `TRIM`, `CONCAT`, `LENGTH`, `SUBSTR`, `COALESCE`, `IFNULL`, `NULLIF`, `GREATEST`, `LEAST`, `ABS`, `ROUND`, `FLOOR`, `CEIL`, `MOD`, `YEAR`, `MONTH`, `DAY`, `HOUR`, `MINUTE`, `SECOND`, `DATE`, `TODAY()`, `NOW()`, `ADD_DAYS`, `ADD_MONTHS`, `ADD_SECONDS`, `DAYS_BETWEEN`, `SECONDS_BETWEEN`. Ognuna viene scritta nell'SQL del database di destinazione; quello che non è nell'elenco va in una query con nome.
+
+**Transazioni:**
+
+```php
+$this->orm->transaction('ordini', function ($orm) use ($ordine, $righe) {
+	$id = $orm->table('ordini')->insert($ordine);
+	// un'eccezione qui annulla l'insert
+});
+```
+
+**Regole da ricordare:**
+
+- ogni nome di tabella e colonna è controllato e ogni valore è legato, mai inserito nel testo SQL;
+- ogni riga è validata prima di `insert()` e `update()`, e le tabelle in sola lettura non si scrivono;
+- l'ORM non controlla i permessi: lo fa il controller;
+- tutte le tabelle di una query devono stare sullo stesso server;
+- quello che si seleziona sta in `groupBy()` o è un aggregato, come richiede DB2.
+
+## L'ORM avanzato: query su query, union, lock, upsert
+
+Una query può essere usata come tabella, come colonna, unita ad altre, copiata in un'altra tabella; le righe si possono bloccare dentro una transazione e inserire-o-aggiornare in un solo comando.
+
+```php
+// una query letta come tabella, e una sottoquery come colonna
+$totali = $this->orm->query('righe')->select('ORDINE_ID', 'SUM(IMPORTO) AS TOTALE')->groupBy('ORDINE_ID');
+$this->orm->query('ordini o')
+	->joinSub($totali, 't', 't.ORDINE_ID', 'o.ID')
+	->selectSub($this->orm->query('note n')->select('COUNT(*) AS N')->whereColumn('n.ORDINE_ID', 'o.ID'), 'NOTE')
+	->select('o.ID', 't.TOTALE')
+	->get();
+$grandi = $this->orm->fromSub($totali, 't')->where('t.TOTALE >', 1000)->count();
+
+// union
+$this->orm->query('clienti c')->select('c.NOME AS NOME')
+	->unionAll($this->orm->query('fornitori f')->select('f.NOME'))
+	->orderBy('NOME')->get();
+
+// copia: INSERT ... SELECT
+$this->orm->query('ordini o')->select('o.ID', 'o.TOTALE')->where('o.ANNO', 2020)->insertInto('ordini_archivio');
+
+// inserisce la riga, o la aggiorna se la chiave primaria esiste già
+$this->orm->table('giacenze')->upsert(array('MAGAZZINO' => 'MI', 'ARTICOLO_ID' => $art, 'QTA' => $qta));
+
+// blocco delle righe fino alla fine della transazione
+$this->orm->transaction('giacenze', function ($orm) use ($art) {
+	$riga = $orm->query('giacenze')->where('ARTICOLO_ID', $art)->lockForUpdate()->first();
+	// nessun altro la modifica finché la transazione non finisce
+});
+```
+
+| Funzione | Cosa fa | Limiti |
+| --- | --- | --- |
+| `fromSub`, `joinSub`, `leftJoinSub` | Leggono le righe di una query come tabella | La query interna non vede le tabelle di quella esterna; ha un ordine solo con un limite |
+| `selectSub` | Il valore di una query che seleziona una colonna | Può usare le tabelle della query esterna |
+| `union`, `unionAll` | Aggiunge le righe di un'altra query (senza o con i doppioni) | Stesso numero di colonne; ordine e limite solo sulla prima query |
+| `insertInto($tabella, $colonne)` | Copia le righe della query in una tabella | Nessun ordine o limite; i valori non vengono validati |
+| `upsert($riga, $aggiorna)` | Inserisce o aggiorna per chiave primaria | Su MySQL scatta anche su altre chiavi uniche; su DB2 è un `MERGE` |
+| `lockForUpdate()` | Blocca le righe lette fino alla fine della transazione | Solo righe di tabelle, niente gruppi o union; su DB2 i file devono essere sotto journal |
+
+Il driver ODBC non gestisce ancora le transazioni: su IBM i il lavoro passato a `transaction()` gira senza transazione.
+
+## Tabelle per azienda (tenant)
+
+Quando un'applicazione tiene le stesse tabelle una volta per ogni azienda, cliente o negozio, le tabelle si registrano una volta sola con `{tenant}` nel nome, e il codice indica l'azienda con `forTenant()`.
+
+| Organizzazione | Come si registra | Esempio |
+| --- | --- | --- |
+| Tabelle affiancate nello stesso database | `{tenant}` nel nome della tabella | `app_{tenant}_items` → `app_1_items`, `app_2_items` |
+| Un database per azienda (una libreria su IBM i) | `{tenant}` nel nome del database della connessione | `shop_{tenant}` → `shop_1`, `shop_2` |
+
+**Strumenti > Importa Tabelle** accetta `{tenant}` (una volta) in entrambi i nomi. Un alias dà alla tabella un nome senza segnaposto:
+
+```php
+$this->schema->setTableOptions('app_{tenant}_items', array('alias' => 'items'));
+
+$orm = $this->orm->forTenant($aziendaId);            // lettere, cifre e _, al massimo 32
+$articoli = $orm->query('items i')
+	->join('krs_users u', 'u.ID', 'i.USER_ID')         // tabella comune: uguale per tutti
+	->where('i.QTY >', 0)
+	->get();
+$orm->table('items')->insert($riga);                 // nella tabella dell'azienda
+```
+
+- Senza `forTenant()` una tabella per azienda lancia `OrmException`: nessuna query raggiunge per sbaglio i dati di un'azienda.
+- Tabelle comuni e tabelle dell'azienda stanno nella stessa query, se sono sullo stesso server.
+- Le colonne sono quelle della tabella dell'azienda; i metadati (riferimenti, validazione) valgono per tutte.
+- Il generatore di codice non scrive ancora moduli per tabelle per azienda.
+
+## SQL scritto a mano: policy e query con nome
+
+Ogni istruzione SQL passata direttamente a KPDO (`prepare()`, `exec()`, `query()`, `createTable()`...) viene controllata in base al file che la invia, e ogni modulo segue la sua policy; quella predefinita è `warn`.
+
+| Policy | Effetto | Quando usarla |
+| --- | --- | --- |
+| `legacy` | Permesso, senza traccia | Moduli vecchi che non vuoi toccare |
+| `warn` (predefinita) | Permesso, scritto in `logs/error.txt` una volta per punto e per richiesta | Per scoprire dove un modulo scrive ancora SQL |
+| `strict` | Rifiutato con `SqlGuardException` | Moduli nuovi o già portati sull'ORM |
+
+Si imposta in `config/config.ini`:
+
+```ini
+[sql]
+sql.policy = "warn"             ; tutti i moduli non elencati
+sql.policy.ordini = "strict"    ; un modulo
+sql.policy.vecchio = "legacy"
+```
+
+Il codice del framework (`krsobjl/`, `tools/`, l'installer) può sempre scrivere SQL. I moduli `admin`, `common`, `standard` ed `error` sono sempre `strict`, qualunque cosa dica la configurazione.
+
+**Query con nome.** Per quello che l'ORM non sa esprimere (una funzione di un solo database come `GROUP_CONCAT`), l'SQL si scrive una volta per database in un file del modulo, `krsobjm/<modulo>/sql/<nome>.php`. È l'unico SQL che un modulo `strict` può eseguire.
+
+```php
+// krsobjm/ordini/sql/vendite_per_agente.php
+return array(
+	'table'  => 'ordini',                      // la sua connessione esegue la query
+	'params' => array('da' => 'DATE', 'agenti' => 'INTEGER[]'),
+	'mysql'  => "SELECT o.AGENTE_ID, GROUP_CONCAT(o.CODICE) AS CODICI FROM {{ordini}} o
+	             WHERE o.DATA >= :da AND o.AGENTE_ID IN (:agenti) GROUP BY o.AGENTE_ID",
+	'db2i'   => "SELECT o.AGENTE_ID, LISTAGG(o.CODICE, ',') AS CODICI FROM {{ordini}} o
+	             WHERE o.DATA >= :da AND o.AGENTE_ID IN (:agenti) GROUP BY o.AGENTE_ID",
+);
+
+// nel model
+$righe = $this->orm->named('ordini/vendite_per_agente', array('da' => $da, 'agenti' => $ids))->get();
+```
+
+- `{{nome}}` è una tabella registrata, scritta come la chiama il database (anche per l'azienda di `forTenant()`).
+- Ogni `:nome` è dichiarato in `params` con il suo tipo KPDO; un tipo che finisce in `[]` accetta una lista non vuota. I valori sono legati, mai incollati nel testo.
+- Niente commenti nel testo SQL. Una connessione il cui dialetto non ha testo rifiuta la query; su una tabella in sola lettura sono ammessi solo `SELECT`.
+- Metodi: `get()`, `first()`, `value()`, `execute()` (righe modificate), `toSql()`.
+
+**Lo strumento di controllo.** `php tools/check_sql.php [--strict] [<modulo> ...]` elenca, file per file, l'SQL scritto a mano nei moduli: istruzioni passate a una connessione, connessioni aperte con `mysqli`, `PDO`, `odbc_*`, connessioni prese con `UtilityDB`. Controlla anche i file delle query con nome. Termina con codice 1 se un modulo `strict` (con `--strict`, qualunque modulo) ha qualcosa da sistemare, quindi si può mettere in un passo di CI.
+
+Un percorso pratico per portare un modulo vecchio: lancia `check_sql.php` sul modulo, sostituisci ogni punto con l'ORM o con una query con nome, e quando il conteggio arriva a zero imposta `sql.policy.<modulo> = "strict"`.
+
+## Il generatore di codice
+
+**Strumenti > Generatore** scrive un modulo CRUD funzionante per una tabella: elenco con ricerca e paginazione, modulo di inserimento e modifica, cancellazione.
+
+1. Registra la tabella da **Strumenti > Importa Tabelle**; deve avere una chiave primaria.
+2. Genera il modulo scegliendo tabella, campi e funzioni. Più tabelle possono finire nello stesso modulo.
+3. Installa il modulo da **Estensioni > Moduli**: nascono le voci di menu e i programmi (elenco e "Nuovo ...").
+4. In **Gruppi utente** dai ai gruppi i livelli Lettura, Scrittura e Cancellazione sui nuovi programmi.
+
+Il model generato passa dall'ORM: ogni valore viene controllato rispetto alla colonna e alle regole di validazione, e il modulo mostra sotto il campo il motivo del rifiuto. Il modulo nasce con un file di lingua per ogni lingua attiva, da tradurre in **Sistema > Lingue**.
+
+Il generatore scrive in `krsobjm/<modulo>/`, quindi il web server deve poterci scrivere mentre lo usi. È uno strumento di sviluppo: in produzione tieni `krsobjm/` in sola lettura e copia il modulo con il resto del codice.
+
+## Riga di comando, API key e scheduler
+
+**`tools/cli.php`** esegue una rotta del sito da riga di comando, come un utente esistente e con i suoi permessi, senza web server:
+
+```sh
+php tools/cli.php ordini/export/run --user=system anno=2026
+```
+
+Ogni `nome=valore` diventa un parametro GET; la pagina va sullo standard output, gli errori sullo standard error e nel log. Il codice d'uscita è 1 se la rotta risponde con un errore HTTP. Lancialo come l'utente del web server (`crontab -u www-data -e`).
+
+**API key.** I sistemi esterni si autenticano con una chiave invece che con la sessione; la chiave appartiene a un utente e ne ha esattamente i permessi.
+
+```sh
+php tools/api_key.php create <utente> [descrizione]    # la chiave si vede solo qui
+php tools/api_key.php list
+php tools/api_key.php revoke <id>
+```
+
+La chiave va nell'intestazione `X-API-KEY` (o nel campo POST `api_key`); nell'URL viene rifiutata con 401. Per esporre un'API, il controller estende `ApiController` e usa `authorize('POST')` e `respond()`, che risponde con il JSON standard `{ result, stato, id, msg }`.
+
+**Scheduler.** Esegue i lavori elencati in `krs_scheduler`. Il modo consigliato è cron con un utente "system":
+
+```cron
+*/5 * * * * php /var/www/k-iwi/tools/cli.php common/scheduler --user=system > /dev/null 2>&1
+```
+
+Ogni lavoro parte come un processo separato, e un lock su `logs/scheduler.lock` impedisce due esecuzioni contemporanee. Lo scheduler si può chiamare anche via HTTP con una API key; con un certificato autofirmato serve `setting.scheduler_ssl_verify = "0"`.
+
+## Impostazioni, temi, lingue, librerie, backup
+
+**Impostazioni.** **Sistema > Impostazioni** modifica `config/config.ini` e riscrive solo le righe cambiate, lasciando commenti e ordine. Le chiavi più utili:
+
+| Chiave | Effetto |
+| --- | --- |
+| `setting.language` | Lingua predefinita, e ripiego per i testi mancanti; la lingua del browser non viene mai usata |
+| `database.sql_mode` | `sql_mode` di MySQL; `NO_ENGINE_SUBSTITUTION` per moduli scritti per server senza modalità strict |
+| `setting.use_session_db` | Sessioni nel database (`1`) o su file |
+| `setting.error_display` | Tienilo a `0`: gli errori vanno in `logs/error.txt`, non ai visitatori |
+| `setting.compression` | Compressione dell'output |
+| `setting.admin_host` | Host dedicato all'amministrazione |
+| `setting.trusted_proxies` | Proxy di cui fidarsi per `X-Forwarded-For` e `X-Forwarded-Proto` |
+| `sql.policy`, `sql.policy.<modulo>` | Policy sull'SQL scritto a mano |
+| `[help]` | Link del menu Aiuto dell'admin |
+
+**Temi.** Il sito ha quattro temi: `kiwi` (lo stesso aspetto dell'admin, chiaro e scuro), `dashboard`, `dashboard_2.0` e `default`; si attivano da **Sistema > Temi**. Nei template `makePath('css/kiwi.css')` dà l'URL di un file del tema e `publicPath()` quello di un file comune, entrambi con `?v=` così i browser scaricano la versione nuova dopo un aggiornamento.
+
+**Lingue.** Inclusi italiano, inglese e bulgaro. Ogni utente sceglie la sua lingua; chi non la sceglie riceve `setting.language`. Per una lingua nuova si scarica il JSON della lingua predefinita, si traducono i testi (non le chiavi) e lo si ricarica.
+
+**Librerie PHP** in `krsobjl/misc`, solo con zlib e iconv:
+
+- `KZip` legge e scrive ZIP con gli stessi metodi di `ZipArchive`;
+- `KReader` legge XLSX, XLS, CSV e i fogli XML scritti da `KWriter`;
+- `KPdf` compila moduli prestampati: testo in millimetri su un'immagine di sfondo, intestazione e piè di pagina, righe divise in pagine.
+
+**JavaScript.** jQuery 3.7.1 con jQuery Migrate, jQuery UI 1.14.2, DataTables 1.13.11, moment 2.30.1, Bootstrap 3.4.1 con le correzioni di sicurezza. Non c'è un editor di testo ricco: un modulo che ne ha bisogno porta il suo.
+
+**Backup / Ripristino.** **Strumenti > Backup / Ripristino** salva le tabelle del database del framework (solo MySQL/MariaDB) in un file `.sql` scritto in PHP, con lo SHA-256 nell'ultima riga, senza bisogno di `mysqldump`. Il ripristino controlla lo SHA-256 e fa prima un backup completo automatico. I file stanno in `backup/` e contengono anche gli hash delle password: scarica quelli che servono e cancella gli altri.
+
+## Sicurezza e limiti noti
+
+Prima di esporre un'installazione su una rete che non controlli del tutto, completa questa lista.
+
+- [ ] Password di `admin` cambiata (il framework blocca le altre pagine finché non lo fai); meglio cambiare anche lo username.
+- [ ] Credenziali di esempio del database in `config/config.ini` sostituite.
+- [ ] DocumentRoot su `krsobjp/`, perché `config/config.ini` contiene la password del database.
+- [ ] `setting.error_display = "0"`.
+- [ ] Password delle altre connessioni come `env:` o `file:`, non nel database.
+- [ ] Amministrazione su un host dedicato (`setting.admin_host`), così un errore nel sito non può usare la sessione di un amministratore.
+- [ ] Dietro un proxy, il proxy elencato in `setting.trusted_proxies`.
+- [ ] Cartella `logs/` leggibile solo dal web server e dagli amministratori.
+
+Già attivi senza configurazione:
+
+- **accessi falliti limitati**: 5 tentativi in 15 minuti per username e IP, 50 per IP, 100 per username;
+- **token CSRF** su ogni POST fatto con la sessione; KAJAX e `$.ajax` lo aggiungono da soli;
+- **audit** dell'admin in `logs/audit.txt`;
+- **accesso per IP** facoltativo per utente, che vale anche per le sue API key.
+
+Se ti chiudi fuori con le regole IP, cancella le tue regole dal database:
+
+```sql
+DELETE FROM krs_users_ip_rules WHERE USER_ID = (SELECT ID FROM krs_users WHERE USERNAME = 'admin');
+```
+
+**Limiti noti della 2.0:**
+
+- DB2 for IBM i è stato provato su un'emulazione: `MERGE`, il lock, la paginazione, le funzioni sulle date e `LISTAGG` nelle query con nome vanno ancora provati su un IBM i reale;
+- il driver ODBC non gestisce le transazioni, e su IBM i transazioni e `lockForUpdate()` richiedono file sotto journal;
+- DB2 non descrive le sue tabelle a K-iwi: le colonne vengono da `krs_fields`;
+- `NULL` viene ordinato in fondo su DB2 e in cima su MySQL, e l'ORM non lo uniforma;
+- il generatore non scrive moduli per tabelle per azienda;
+- il controllo a runtime vede solo KPDO: connessioni aperte con `mysqli`, `PDO` o `odbc_*` le trova solo `tools/check_sql.php`;
+- con la policy `warn` il log riceve una riga per punto a ogni richiesta, quindi un modulo con molto SQL scritto a mano lo fa crescere in fretta.
