@@ -8,13 +8,14 @@
  *   module): always allowed; the ORM, the schema and the named queries
  *   (Orm::named()) run from there;
  * - a module (krsobjm/<module>/): its policy,
- *     legacy  allowed (the default),
- *     warn    allowed, written to the log once per place,
+ *     legacy  allowed,
+ *     warn    allowed, written to the log once per place and request
+ *             (the default),
  *     strict  refused: SqlGuardException.
  *
  * The policies come from config.ini:
  *
- *   sql.policy = "legacy"            ; the modules not listed
+ *   sql.policy = "warn"              ; the modules not listed
  *   sql.policy.shop = "strict"       ; one module
  *
  * The modules of the framework (admin, common, standard, error) are strict
@@ -33,7 +34,7 @@ final class SqlGuard {
 	// modules that are the framework's own infrastructure: never checked
 	private static $exempt = array('install');
 
-	private static $default = self::LEGACY;
+	private static $default = self::WARN;
 	private static $policies = array();
 	private static $logger = null;
 	private static $warned = array();
@@ -63,7 +64,7 @@ final class SqlGuard {
 			$modules[substr($key, strlen('sql.policy.'))] = $config->get($key);
 		}
 
-		self::configure($config->get('sql.policy') !== null ? $config->get('sql.policy') : self::LEGACY, $modules, $logger);
+		self::configure($config->get('sql.policy') !== null ? $config->get('sql.policy') : self::WARN, $modules, $logger);
 	}
 
 	// the policy of a module: framework modules strict, the installer exempt

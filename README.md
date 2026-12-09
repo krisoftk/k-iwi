@@ -121,8 +121,8 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
     ... SELECT) and `OrmTable::upsert()` (insert or change by primary key;
     MERGE on DB2 for i).
   - SQL policy: a module can be kept from writing SQL by hand
-    (`sql.policy.<module> = "strict"` in `config/config.ini`; `warn` logs
-    it, `legacy` allows it). Its SQL then goes through the ORM, or through
+    (`sql.policy.<module> = "strict"` in `config/config.ini`; `warn`, the
+    default, logs it, `legacy` allows it silently). Its SQL then goes through the ORM, or through
     named queries written once per database in `krsobjm/<module>/sql/`
     (`$this->orm->named()`). `tools/check_sql.php` lists the SQL written by
     hand in each module. The admin, `common` and `standard` run on the ORM
@@ -865,9 +865,11 @@ policy in `config/config.ini`:
 
 ```ini
 [sql]
-sql.policy = "legacy"           ; the modules not listed: allowed
+sql.policy = "warn"             ; the modules not listed (the default):
+                                ; allowed, written to the log once per
+                                ; place and request
 sql.policy.shop = "strict"      ; refused: SqlGuardException
-sql.policy.billing = "warn"     ; allowed, written to the log once per place
+sql.policy.billing = "legacy"   ; allowed, not logged
 ```
 
 The admin, `common`, `standard` and `error` are strict whatever the

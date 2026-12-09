@@ -256,8 +256,8 @@ The standard layout, which the generator also produces:
   `OrmDialect::upsert()`: MySQL ON DUPLICATE KEY UPDATE (values bound again), db2i MERGE with CAST-typed VALUES.
 - **SQL policy, point 4 (2.0)**: `SqlGuard` (`krsobjl/database/kpdo/SqlGuard.php`), called by `KPDO::prepare/exec/
   query/createTable/createSchema/deleteTable` with the caller's file (`debug_backtrace`, frame above KPDO): a file
-  under `krsobjm/<module>/` follows `sql.policy.<module>` / `sql.policy` of config.ini (legacy | warn: logged once
-  per place | strict: `SqlGuardException extends KPDOException`); framework files and the `install` module always
+  under `krsobjm/<module>/` follows `sql.policy.<module>` / `sql.policy` of config.ini (legacy | warn, the default: logged once
+  per place and request | strict: `SqlGuardException extends KPDOException`); framework files and the `install` module always
   pass; `admin`, `common`, `standard`, `error` are always strict. Configured in index.php/admin.php/tools/cli.php
   (`SqlGuard::fromConfig()`, `Config::keys()`). Named queries: `Orm::named('module/name', $params)` →
   `OrmNamedQuery` loads `krsobjm/<module>/sql/<name>.php` (table, params name => KPDO type or TYPE[], one text per
