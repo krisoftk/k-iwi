@@ -5,6 +5,11 @@ K-iwi is a PHP MVC framework for building business applications, developed by
 
 Copyright (C) 2014 Krisoft s.r.l.
 
+New to K-iwi 2.0? Start from the step-by-step installation guide and
+manual: [krsobjd/en_MANUAL.md](krsobjd/en_MANUAL.md) (in Italian:
+[krsobjd/it_MANUALE.md](krsobjd/it_MANUALE.md)). This README is the full
+reference.
+
 ## Project status
 
 This is K-iwi 1.0: a stable, mature release that already powers several
