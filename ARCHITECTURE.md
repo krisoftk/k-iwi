@@ -1,7 +1,9 @@
 # K-iwi architecture
 
 Quick map of how the framework is put together. For installation, settings,
-themes, API keys and the generator from the user's side see `README.md`.
+themes, API keys and the generator from the user's side see `README.md`; for
+a step-by-step guide and manual of 2.0 see [krsobjd/en_MANUAL.md](krsobjd/en_MANUAL.md)
+(Italian: [krsobjd/it_MANUALE.md](krsobjd/it_MANUALE.md)).
 
 ## Directory layout
 
@@ -13,7 +15,7 @@ themes, API keys and the generator from the user's side see `README.md`.
 | `config/` | `config.ini` (DB, framework, setting, help), `admin.ini` | no |
 | `tools/` | CLI only: `cli.php` (entry point), `api_key.php`, `upgrade.php`, `check_sql.php` (they refuse non-CLI SAPI) | no |
 | `logs/`, `sessions/`, `backup/` | Runtime output (gitignored except `.gitkeep`/`.htaccess`) | no |
-| `krsobjd/` | Docs; `krsobjd/privati/` is private and gitignored | no |
+| `krsobjd/` | Docs: `en_MANUAL.md` / `it_MANUALE.md` (installation guide and manual); `krsobjd/privati/` is private and gitignored | no |
 
 Naming: `krsobj` + `p`ublic / `l`ibrary / `m`odules / `d`ocs.
 
