@@ -293,7 +293,7 @@ class ControllerInstallStep1 extends Controller {
 		
 		// start create user admin
 		$password = Auth::hash_password('admin');
-		$stmt = $this->db->prepare("INSERT INTO t:krs_users (FIRSTNAME, LASTNAME, USERNAME, EMAIL, SALT, PASSWORD, REGISTER_DATA, LAST_VISIT_DATA, ACTIVATION) VALUES ('Administrator', 'Krisoft', 'admin', 'admin@admin.tlc', '', :password, '" . date("d-m-Y") . "', '" . date("d-m-Y") . "', 1)");
+		$stmt = $this->db->prepare("INSERT INTO t:krs_users (FIRSTNAME, LASTNAME, USERNAME, EMAIL, SALT, PASSWORD, REGISTER_DATA, LAST_VISIT_DATA, ACTIVATION) VALUES ('Administrator', 'Krisoft', 'admin', 'admin@admin.tlc', '', :password, '" . date("Y-m-d") . "', '" . date("Y-m-d") . "', 1)");
 		$stmt->bindTable("krs_users", "krs_users");
 		$stmt->bindParam("password", $password, KPDO::TYPE_VARCHAR);
 		$stmt->execute();

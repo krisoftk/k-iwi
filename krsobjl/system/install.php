@@ -524,7 +524,7 @@ abstract class Install {
 		$email 		= '';
 		$salt 		= '';
 		$user_id 	= '';
-		$stmt_user = $this->db->prepare("INSERT INTO t:krs_users (FIRSTNAME, LASTNAME, USERNAME, EMAIL, SALT, PASSWORD, REGISTER_DATA, LAST_VISIT_DATA, ACTIVATION) VALUES (:firstname, :lastname, :username, :email, :salt, :password, '" . date("d-m-Y") . "', '" . date("d-m-Y") . "', 1)");
+		$stmt_user = $this->db->prepare("INSERT INTO t:krs_users (FIRSTNAME, LASTNAME, USERNAME, EMAIL, SALT, PASSWORD, REGISTER_DATA, LAST_VISIT_DATA, ACTIVATION) VALUES (:firstname, :lastname, :username, :email, :salt, :password, '" . date("Y-m-d") . "', '" . date("Y-m-d") . "', 1)");
 		$stmt_user->bindTable("krs_users", "krs_users");
 		$stmt_user->bindParam('firstname', $firstname, KPDO::TYPE_VARCHAR);
 		$stmt_user->bindParam('lastname', $lastname, KPDO::TYPE_VARCHAR);

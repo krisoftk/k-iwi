@@ -37,9 +37,6 @@ if (PHP_SAPI !== 'cli' || isset($_SERVER['REQUEST_METHOD'])) {
 	exit;
 }
 
-// Version
-define('VERSION', '1.1');
-
 // this file, for whoever needs to start another run (the scheduler)
 define('KIWI_CLI', __FILE__);
 

@@ -11,9 +11,6 @@
  */
 
 
-// Version
-define('VERSION', '1.1');
-
 // Paths and URLs (URLs from config/installed.ini, written by the installer)
 define('KIWI_AREA', 'admin');
 require_once(dirname(__DIR__) . '/krsobjl/system/globals.php');

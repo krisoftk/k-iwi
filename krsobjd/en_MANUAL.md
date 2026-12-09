@@ -131,6 +131,8 @@ The usual way to give access to a new feature:
 2. in **User Groups**, grant the group the levels on the new program;
 3. in **Users**, put the user in the group.
 
+A group must have at least one level on one program, so on a fresh installation, which has no programs yet, the first group can be created only after installing a module (write one or make it with **Tools > Generator**, see [Writing a module](#writing-a-module)).
+
 Each user sees in the menu, and can open, only what their groups allow, also when typing the address by hand. Every change made in the admin goes to `logs/audit.txt`: who, from which address, which page, never passwords or personal data.
 
 ## Writing a module

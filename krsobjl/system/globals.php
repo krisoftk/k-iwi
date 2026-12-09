@@ -18,6 +18,10 @@
  * from the request it's opened with.
  */
 
+// version of the framework, shown in the admin's footer (one place for
+// every entry point: change it with each release)
+define('VERSION', '2.0.0-beta.1');
+
 if (!defined('KIWI_AREA')) {
 	define('KIWI_AREA', 'site');
 }

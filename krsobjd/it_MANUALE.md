@@ -131,6 +131,8 @@ Il flusso tipico per dare accesso a una nuova funzione:
 2. in **Gruppi utente** assegna al gruppo i livelli sul nuovo programma;
 3. in **Utenti** metti l'utente nel gruppo.
 
+Un gruppo deve avere almeno un livello su un programma: su un'installazione nuova, che non ha ancora programmi, il primo gruppo si crea solo dopo aver installato un modulo (scritto a mano o fatto con **Strumenti > Generatore**, vedi [Scrivere un modulo](#scrivere-un-modulo)).
+
 Ogni utente vede nel menu, e può aprire, solo quello che i suoi gruppi permettono, anche se scrive l'indirizzo a mano. Ogni modifica fatta nell'admin finisce in `logs/audit.txt`: chi, da quale indirizzo, quale pagina, mai password o dati personali.
 
 ## Scrivere un modulo

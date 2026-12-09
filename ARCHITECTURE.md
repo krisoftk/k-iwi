@@ -48,6 +48,7 @@ Each entry point defines `KIWI_AREA` (`site`, `admin`, `cli`, `install`) and req
   `config/installed.ini` (`installation.url_http/url_https`, written by the installer, gitignored).
   Fallback until `tools/upgrade.php` writes it: the old `krsobjp/globals.php`, read as text.
   **The Host header is never used for URLs** (only by the installer, once, validated).
+- `VERSION` (shown in the admin's footer): the only place to change at each release;
 - `KIWI_INSTALLED`: false → the entry points redirect to `install/index.php`.
 
 ### Bootstrap order (site; admin is the same minus API key and direct programs)

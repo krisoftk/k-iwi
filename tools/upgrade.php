@@ -401,6 +401,27 @@ if (table_exists($db, 'krs_users_ip_rules')) {
 	}
 }
 
+// The installers before 2.0 wrote the dates of krs_users as dd-mm-yyyy, the
+// admin as yyyy-mm-dd: both in the same varchar column, sorting by date
+// mixed them up. Everything becomes yyyy-mm-dd.
+foreach (array('REGISTER_DATA', 'LAST_VISIT_DATA') as $column) {
+	if (!column_exists($db, 'krs_users', $column)) {
+		continue;
+	}
+
+	$where = q($column) . " REGEXP '^[0-9]{2}-[0-9]{2}-[0-9]{4}$'";
+
+	if ($n = count_rows($db, 'krs_users', $where)) {
+		if ($apply) {
+			$db->exec("UPDATE krs_users SET " . q($column) . " = CONCAT(SUBSTRING(" . q($column) . ", 7, 4), '-', SUBSTRING(" . q($column) . ", 4, 2), '-', SUBSTRING(" . q($column) . ", 1, 2)) WHERE $where");
+		}
+
+		change("krs_users.$column: $n date(s) dd-mm-yyyy -> yyyy-mm-dd");
+	} else {
+		ok("krs_users.$column: dates yyyy-mm-dd");
+	}
+}
+
 // ---------------------------------------------------------------------------
 section('Schema metadata (2.0)');
 
