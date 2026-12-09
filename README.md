@@ -120,6 +120,14 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
     `union()` and `unionAll()`, `lockForUpdate()`, `insertInto()` (INSERT
     ... SELECT) and `OrmTable::upsert()` (insert or change by primary key;
     MERGE on DB2 for i).
+  - SQL policy: a module can be kept from writing SQL by hand
+    (`sql.policy.<module> = "strict"` in `config/config.ini`; `warn` logs
+    it, `legacy` allows it). Its SQL then goes through the ORM, or through
+    named queries written once per database in `krsobjm/<module>/sql/`
+    (`$this->orm->named()`). `tools/check_sql.php` lists the SQL written by
+    hand in each module. The admin, `common` and `standard` run on the ORM
+    and are always strict; the database backup is now part of the framework
+    (`DatabaseBackup`).
   - Tables per tenant: the same tables once for each company or customer,
     side by side (`app_{tenant}_items`) or one database per tenant
     (`shop_{tenant}`), registered once; `$this->orm->forTenant($id)` reads
@@ -847,6 +855,59 @@ $orm->table('items')->insert($row);                  // into the tenant's table
   structure; without the tenant, only the template (`isPerTenant()`).
 - The generator doesn't write modules for tables per tenant yet.
 
+#### SQL written by hand: policy and named queries
+
+A module can be kept from writing SQL itself: every statement given to a
+KPDO connection (`prepare()`, `exec()`, `query()`, `createTable()`...)
+is checked against the file that gives it. The framework (`krsobjl/`,
+`tools/`, the installer) may; a module (`krsobjm/<module>/`) follows its
+policy in `config/config.ini`:
+
+```ini
+[sql]
+sql.policy = "legacy"           ; the modules not listed: allowed
+sql.policy.shop = "strict"      ; refused: SqlGuardException
+sql.policy.billing = "warn"     ; allowed, written to the log once per place
+```
+
+The admin, `common`, `standard` and `error` are strict whatever the
+configuration says. A strict module uses the ORM, and for what the ORM
+can't say (a function of one database, `GROUP_CONCAT`, a statement of its
+own) a **named query**: SQL written once per database in a file of the
+module, the only SQL it can run.
+
+```php
+// krsobjm/shop/sql/sales_by_agent.php
+return array(
+	'table'  => 'orders',                      // its connection runs the query
+	'params' => array('from' => 'DATE', 'agents' => 'INTEGER[]'),
+	'mysql'  => "SELECT o.AGENT_ID, GROUP_CONCAT(o.CODE) AS CODES FROM {{orders}} o
+	             WHERE o.DATE >= :from AND o.AGENT_ID IN (:agents) GROUP BY o.AGENT_ID",
+	'db2i'   => "SELECT o.AGENT_ID, LISTAGG(o.CODE, ',') AS CODES FROM {{orders}} o
+	             WHERE o.DATE >= :from AND o.AGENT_ID IN (:agents) GROUP BY o.AGENT_ID",
+);
+
+$rows = $this->orm->named('shop/sales_by_agent', array('from' => $from, 'agents' => $ids))->get();
+```
+
+- `{{name}}` is a registered table, written as the database calls it (for
+  the tenant of `forTenant()`, on the same server as `table`).
+- Every `:name` is declared in `params` with its KPDO type (a type ending
+  in `[]` takes a non-empty list) and given, and nothing else is given:
+  `OrmException` otherwise. Values are bound. Comments aren't allowed in
+  the text.
+- A connection whose dialect has no text refuses the query; a statement
+  that isn't a `SELECT` on a read-only table is refused.
+- `get()`, `first()`, `value()`, `execute()` (the rows changed), `toSql()`.
+
+`php tools/check_sql.php [--strict] [<module> ...]` reads the code of the
+modules and lists, file by file, the SQL written by hand (statements given
+to a connection, connections opened with `mysqli`, `PDO`, `odbc_*`,
+connections taken with `UtilityDB::getDBfromTable()`), and checks the
+files of the named queries. Its exit code is 1 when a strict module (with
+`--strict`, any module) has something to fix: it fits a CI step. The guard
+at run time sees only KPDO: the tool finds the rest.
+
 ## ZIP, spreadsheets and PDF
 
 Three libraries of `krsobjl/misc`, written in plain PHP (no extension besides
@@ -978,7 +1039,9 @@ single statement. Before restoring, a full backup of the current database is
 made automatically, because MySQL can't roll back `DROP`/`CREATE TABLE`: if
 the restore stops halfway, that backup brings the database back.
 
-Backups are kept in `backup/` in the project root (outside the public folder,
+The backup is part of the framework (`krsobjl/database/DatabaseBackup.php`),
+not of the admin module: it's the one piece that writes SQL by hand, with
+its own connection. Backups are kept in `backup/` in the project root (outside the public folder,
 ignored by git), which the web server needs to write. They contain the whole
 database, users and password hashes included: download the ones you need and
 delete the others.

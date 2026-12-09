@@ -3,12 +3,7 @@ class ModelAdminToolGenerator extends Model {
 	public function getDatabases() {
 		$databases = array();
 
-		$db = UtilityDB::getDBfromTable('krs_databases');
-		$stmt = $db->prepare('SELECT * FROM t:krs_databases');
-		$stmt->bindTable("krs_databases", "krs_databases");
-		$stmt->execute();
-
-		while ($result = $stmt->fetch()) {
+		foreach ($this->orm->query('krs_databases')->select('ID', 'NAME')->orderBy('ID')->get() as $result) {
 			$databases[] = array('id' => $result['ID'], 'name' => $result['NAME']);
 		}
 
@@ -18,16 +13,10 @@ class ModelAdminToolGenerator extends Model {
 	public function getTables($database) {
 		$tables = array();
 
-		$db = UtilityDB::getDBfromTable('krs_tables');
-		$stmt = $db->prepare('SELECT * FROM t:krs_tables WHERE database_id = :database');
-		$stmt->bindTable("krs_tables", "krs_tables");
-		$stmt->bindParam("database", $database, KPDO::TYPE_INTEGER);
-		$stmt->execute();
-		
-		while ($result = $stmt->fetch()) {
+		foreach ($this->orm->query('krs_tables')->select('ID', 'NAME')->where('DATABASE_ID', $database)->orderBy('ID')->get() as $result) {
 			$tables[] = array('id' => $result['ID'], 'name' => $result['NAME']);
 		}
-		
+
 		return $tables;
 	}
 	
@@ -85,13 +74,7 @@ class ModelAdminToolGenerator extends Model {
 	}
 	
 	private function getTable($id) {
-		$db = UtilityDB::getDBfromTable('krs_tables');
-		$stmt = $db->prepare('SELECT * FROM t:krs_tables WHERE id = :id');
-		$stmt->bindTable("krs_tables", "krs_tables");
-		$stmt->bindParam("id", $id, KPDO::TYPE_INTEGER);
-		$stmt->execute();
-	
-		return $stmt->fetch();
+		return $this->orm->query('krs_tables')->where('ID', $id)->first();
 	}
 	
 	/**
@@ -1070,14 +1053,9 @@ class ModelAdminToolGenerator extends Model {
 	}
 
 	private function languages() {
-		$db = UtilityDB::getDBfromTable('krs_languages');
-		$stmt = $db->prepare('SELECT * FROM t:languages ORDER BY SORT_ORDER, NAME');
-		$stmt->bindTable('languages', 'krs_languages');
-		$stmt->execute();
-
 		$languages = array();
 
-		foreach ($stmt->fetchAll() as $row) {
+		foreach ($this->orm->query('krs_languages')->orderBy('SORT_ORDER, NAME')->get() as $row) {
 			$languages[$row['CODE']] = array(
 				'code'      => $row['CODE'],
 				'status'    => $row['STATUS'],

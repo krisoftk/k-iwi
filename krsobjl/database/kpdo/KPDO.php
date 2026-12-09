@@ -25,6 +25,30 @@ class KPDO implements iKPDO {
 		}
 	}
 	
+	/**
+	 * Tries a connection: '' if it opens, otherwise the reason. Nothing is
+	 * run on it; the warnings of a failed attempt don't reach the log (the
+	 * reason is in the message).
+	 */
+	public static function testConnection($driver, $host, $port, $username, $password, $database = NULL) {
+		set_error_handler(function () {
+			return true;
+		});
+
+		try {
+			$db = new KPDO($driver, $host, $port, $username, $password, $database);
+			$db->disconnect();
+
+			$error = '';
+		} catch (Throwable $e) {
+			$error = $e->getMessage();
+		}
+
+		restore_error_handler();
+
+		return $error;
+	}
+
 	public function beginTransaction() {
 		return $this->driver->beginTransaction();
 	}
@@ -46,6 +70,7 @@ class KPDO implements iKPDO {
 	}
 	
 	public function exec($statement) {
+		self::guard('exec');
 		return $this->driver->exec($statement);
 	}
 	
@@ -62,10 +87,12 @@ class KPDO implements iKPDO {
 	}
 	
 	public function prepare($statement, $driver_options = array()) {
+		self::guard('prepare');
 		return $this->driver->prepare($statement, $driver_options);
 	}
 	
 	public function query($statement) {
+		self::guard('query');
 		return $this->driver->query($statement);
 	}
 	
@@ -86,6 +113,7 @@ class KPDO implements iKPDO {
 	 * default: see defaultClause() (no 4th element = no DEFAULT).
 	 */
 	public function createTable($name, $fields, $drop = FALSE, $driver_options = array()) {
+		self::guard('createTable');
 		$this->driver->createTable($name, $fields, $drop, $driver_options);
 	} 
 
@@ -155,6 +183,7 @@ class KPDO implements iKPDO {
 	}
 	
 	public function createSchema($schema, $drop = FALSE) {
+		self::guard('createSchema');
 		$this->driver->createSchema($schema, $drop);
 	}
 	
@@ -163,6 +192,7 @@ class KPDO implements iKPDO {
 	}
 	
 	public function deleteTable($name) {
+		self::guard('deleteTable');
 		$this->driver->deleteTable($name);
 	}
 	
@@ -172,5 +202,15 @@ class KPDO implements iKPDO {
 
 	public function quoteIdentifier($name) {
 		return $this->driver->quoteIdentifier($name);
+	}
+
+	// the SQL policy of the module that called (see SqlGuard): the frame
+	// above the public method of KPDO
+	private static function guard($what) {
+		$trace = debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 2);
+
+		if (isset($trace[1]['file'])) {
+			SqlGuard::check($what, $trace[1]['file'], isset($trace[1]['line']) ? $trace[1]['line'] : 0);
+		}
 	}
 }

@@ -9,12 +9,7 @@ class ModelCommonScheduler extends Model {
 	
 	public function get_jobs() {
 		try {
-				$db = UtilityDB::getDBfromTable('krs_scheduler');		
-				$sql = "SELECT a.* FROM t:schedulatore";	
-				$stmt = $db->prepare($sql);
-				$stmt->bindTable("schedulatore", "krs_scheduler", "a");
-				$stmt->execute();
-				return $stmt->fetchAll();
+			return $this->orm->query('krs_scheduler')->get();
 		} catch (Exception $e) {
 			return false;
 		}
@@ -28,15 +23,9 @@ class ModelCommonScheduler extends Model {
 	
 	public function set_job_last_run_date($id) {
 		try {
-				$now = new DateTime;
-				$data = $now->format('Ymd');
-				$db = UtilityDB::getDBfromTable('krs_scheduler');
-				$sql = "UPDATE t:schedulatore SET LAST_RUN='".$data."' WHERE ID=:id";
-				$stmt = $db->prepare($sql);
-				$stmt->bindTable("schedulatore", "krs_scheduler", "a");
-				$stmt->bindParam("id", $id, KPDO::TYPE_INTEGER);
-				$stmt->execute();
-				return true;
+			$now = new DateTime;
+			$this->orm->query('krs_scheduler')->where('ID', $id)->update(array('LAST_RUN' => (int) $now->format('Ymd')));
+			return true;
 		} catch (Exception $e) {
 			return false;
 		}

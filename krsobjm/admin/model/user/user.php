@@ -8,180 +8,132 @@ class ModelAdminUserUser extends Model {
 	}
 
 	public function addUser($data) {
-		$db = UtilityDB::getDBfromTable('krs_users');
-
 		try {
-			$hash = $this->hashPassword($data['password']);
-			$language = $this->hasLanguage($data);
+			return $this->orm->transaction('krs_users', function ($orm) use ($data) {
+				$hash = $this->hashPassword($data['password']);
+				$registerDate = date('Y-m-d');
 
-			$stmt = $db->prepare('INSERT INTO t:users
-				(FIRSTNAME, LASTNAME, USERNAME, EMAIL, SALT, PASSWORD, REGISTER_DATA, LAST_VISIT_DATA, ACTIVATION, LANGUAGE)
-				VALUES
-				(:firstname, :lastname, :username, :email, :salt, :password, :register_data, :last_visit_data, :activation, ' . ($language ? ':language' : 'NULL') . ')');
-			$stmt->bindTable('users', 'krs_users');
-			$stmt->bindParam('firstname', $data['firstname'], KPDO::TYPE_VARCHAR);
-			$stmt->bindParam('lastname', $data['lastname'], KPDO::TYPE_VARCHAR);
-			$stmt->bindParam('username', $data['username'], KPDO::TYPE_VARCHAR);
-			$stmt->bindParam('email', $data['email'], KPDO::TYPE_VARCHAR);
-			$stmt->bindParam('salt', $hash['salt'], KPDO::TYPE_VARCHAR);
-			$stmt->bindParam('password', $hash['password'], KPDO::TYPE_VARCHAR);
-			$registerDate = date('Y-m-d');
-			$stmt->bindParam('register_data', $registerDate, KPDO::TYPE_VARCHAR);
-			$stmt->bindParam('last_visit_data', $registerDate, KPDO::TYPE_VARCHAR);
-			$stmt->bindParam('activation', $data['status'], KPDO::TYPE_VARCHAR);
+				$userId = $orm->table('krs_users')->insert(array(
+					'FIRSTNAME'       => $data['firstname'],
+					'LASTNAME'        => $data['lastname'],
+					'USERNAME'        => $data['username'],
+					'EMAIL'           => $data['email'],
+					'SALT'            => $hash['salt'],
+					'PASSWORD'        => $hash['password'],
+					'REGISTER_DATA'   => $registerDate,
+					'LAST_VISIT_DATA' => $registerDate,
+					'ACTIVATION'      => $data['status'],
+					'LANGUAGE'        => $this->language($data),
+				));
 
-			if ($language) {
-				$stmt->bindParam('language', $data['language'], KPDO::TYPE_VARCHAR);
-			}
+				// an ID can come back (a partial restore, old MySQL versions after
+				// a restart): the new user mustn't inherit a PIN, tag or API key
+				// left by a deleted user with the same ID
+				$this->deleteCredentials($userId);
 
-			$stmt->execute();
+				$this->saveUserGroups($userId, $data['usergroups']);
+				$this->saveUserModule($userId, $data['module']);
 
-			$userId = $db->lastInsertId();
-
-			// an ID can come back (a partial restore, old MySQL versions after
-			// a restart): the new user mustn't inherit a PIN, tag or API key
-			// left by a deleted user with the same ID
-			$this->deleteCredentials($db, $userId);
-
-			$this->saveUserGroups($db, $userId, $data['usergroups']);
-			$this->saveUserModule($db, $userId, $data['module']);
-
-			return $userId;
+				return $userId;
+			});
 		} catch (KPDOException $e) {
 			$this->log->write($e);
-
-			return false;
+		} catch (OrmException $e) {
+			$this->log->write($e);
 		}
+
+		return false;
 	}
 
 	public function editUser($userId, $data) {
-		$db = UtilityDB::getDBfromTable('krs_users');
-
 		try {
-			$language = $this->hasLanguage($data);
+			$this->orm->transaction('krs_users', function ($orm) use ($userId, $data) {
+				$row = array(
+					'FIRSTNAME'  => $data['firstname'],
+					'LASTNAME'   => $data['lastname'],
+					'USERNAME'   => $data['username'],
+					'EMAIL'      => $data['email'],
+					'ACTIVATION' => $data['status'],
+					'LANGUAGE'   => $this->language($data),
+				);
 
-			$stmt = $db->prepare('UPDATE t:users
-				SET FIRSTNAME = :firstname, LASTNAME = :lastname, USERNAME = :username, EMAIL = :email, ACTIVATION = :activation, LANGUAGE = ' . ($language ? ':language' : 'NULL') . '
-				WHERE ID = :id');
-			$stmt->bindTable('users', 'krs_users');
-			$stmt->bindParam('firstname', $data['firstname'], KPDO::TYPE_VARCHAR);
-			$stmt->bindParam('lastname', $data['lastname'], KPDO::TYPE_VARCHAR);
-			$stmt->bindParam('username', $data['username'], KPDO::TYPE_VARCHAR);
-			$stmt->bindParam('email', $data['email'], KPDO::TYPE_VARCHAR);
-			$stmt->bindParam('activation', $data['status'], KPDO::TYPE_VARCHAR);
+				// The password is updated only if the field was filled in the
+				// form: otherwise SALT/PASSWORD would be left with the hash of an
+				// empty string at every user change.
+				if (!empty($data['password'])) {
+					$hash = $this->hashPassword($data['password']);
+					$row['SALT'] = $hash['salt'];
+					$row['PASSWORD'] = $hash['password'];
+				}
 
-			if ($language) {
-				$stmt->bindParam('language', $data['language'], KPDO::TYPE_VARCHAR);
-			}
+				$orm->query('krs_users')->where('ID', $userId)->update($row);
 
-			$stmt->bindParam('id', $userId, KPDO::TYPE_VARCHAR);
-			$stmt->execute();
+				if (isset($data['usergroups'])) {
+					$this->saveUserGroups($userId, $data['usergroups']);
+				}
 
-			// The password is updated only if the field was filled in the
-			// form: otherwise SALT/PASSWORD would be left with the hash of an
-			// empty string at every user change.
-			if (!empty($data['password'])) {
-				$hash = $this->hashPassword($data['password']);
-
-				$stmtPassword = $db->prepare('UPDATE t:users SET SALT = :salt, PASSWORD = :password WHERE ID = :id');
-				$stmtPassword->bindTable('users', 'krs_users');
-				$stmtPassword->bindParam('salt', $hash['salt'], KPDO::TYPE_VARCHAR);
-				$stmtPassword->bindParam('password', $hash['password'], KPDO::TYPE_VARCHAR);
-				$stmtPassword->bindParam('id', $userId, KPDO::TYPE_VARCHAR);
-				$stmtPassword->execute();
-			}
-
-			if (isset($data['usergroups'])) {
-				$this->saveUserGroups($db, $userId, $data['usergroups']);
-			}
-
-			if (isset($data['module'])) {
-				$this->saveUserModule($db, $userId, $data['module']);
-			}
+				if (isset($data['module'])) {
+					$this->saveUserModule($userId, $data['module']);
+				}
+			});
 
 			return true;
 		} catch (KPDOException $e) {
 			$this->log->write($e);
-
-			return false;
+		} catch (OrmException $e) {
+			$this->log->write($e);
 		}
+
+		return false;
 	}
 
-	private function saveUserGroups($db, $userId, $groups) {
-		$stmt = $db->prepare('DELETE FROM t:user_usergroup_map WHERE USER_ID = :user_id');
-		$stmt->bindTable('user_usergroup_map', 'krs_user_usergroup_map');
-		$stmt->bindParam('user_id', $userId, KPDO::TYPE_VARCHAR);
-		$stmt->execute();
+	private function saveUserGroups($userId, $groups) {
+		$this->orm->query('krs_user_usergroup_map')->where('USER_ID', $userId)->delete();
 
-		$groupId = '';
-		$stmt = $db->prepare('INSERT INTO t:user_usergroup_map (USER_ID, GROUP_ID) VALUES (:user_id, :group_id)');
-		$stmt->bindTable('user_usergroup_map', 'krs_user_usergroup_map');
-		$stmt->bindParam('user_id', $userId, KPDO::TYPE_INTEGER);
-		$stmt->bindParam('group_id', $groupId, KPDO::TYPE_INTEGER);
+		$rows = array();
 
-		foreach (array_unique($groups) as $groupId) {
-			$stmt->execute();
+		foreach (array_unique((array) $groups) as $groupId) {
+			$rows[] = array('USER_ID' => $userId, 'GROUP_ID' => $groupId);
 		}
+
+		$this->orm->table('krs_user_usergroup_map')->insertMany($rows);
 	}
 
-	private function saveUserModule($db, $userId, $moduleId) {
-		$stmt = $db->prepare('DELETE FROM t:users_modules_map WHERE USER_ID = :user_id');
-		$stmt->bindTable('users_modules_map', 'krs_users_modules_map');
-		$stmt->bindParam('user_id', $userId, KPDO::TYPE_VARCHAR);
-		$stmt->execute();
-
-		$stmt = $db->prepare('INSERT INTO t:users_modules_map (MODULE_ID, USER_ID) VALUES (:module_id, :user_id)');
-		$stmt->bindTable('users_modules_map', 'krs_users_modules_map');
-		$stmt->bindParam('user_id', $userId, KPDO::TYPE_INTEGER);
-		$stmt->bindParam('module_id', $moduleId, KPDO::TYPE_INTEGER);
-		$stmt->execute();
+	private function saveUserModule($userId, $moduleId) {
+		$this->orm->query('krs_users_modules_map')->where('USER_ID', $userId)->delete();
+		$this->orm->table('krs_users_modules_map')->insert(array('MODULE_ID' => $moduleId, 'USER_ID' => $userId));
 	}
 
 	public function deleteUser($userId) {
-		$db = UtilityDB::getDBfromTable('krs_users');
+		$this->orm->transaction('krs_users', function ($orm) use ($userId) {
+			// Also cleans up the mappings, otherwise orphan rows stay behind and make
+			// the deleted user still look "assigned" to a group (e.g. they block
+			// the deletion of the group in ModelAdminUserGroup::
+			// getTotalUsersByGroupId()).
+			$orm->query('krs_user_usergroup_map')->where('USER_ID', $userId)->delete();
+			$orm->query('krs_users_modules_map')->where('USER_ID', $userId)->delete();
 
-		// Also cleans up the mappings, otherwise orphan rows stay behind and make
-		// the deleted user still look "assigned" to a group (e.g. they block
-		// the deletion of the group in ModelAdminUserGroup::
-		// getTotalUsersByGroupId()).
-		$stmt = $db->prepare('DELETE FROM t:user_usergroup_map WHERE USER_ID = :user_id');
-		$stmt->bindTable('user_usergroup_map', 'krs_user_usergroup_map');
-		$stmt->bindParam('user_id', $userId, KPDO::TYPE_VARCHAR);
-		$stmt->execute();
+			$this->deleteCredentials($userId);
 
-		$stmt = $db->prepare('DELETE FROM t:users_modules_map WHERE USER_ID = :user_id');
-		$stmt->bindTable('users_modules_map', 'krs_users_modules_map');
-		$stmt->bindParam('user_id', $userId, KPDO::TYPE_VARCHAR);
-		$stmt->execute();
-
-		$this->deleteCredentials($db, $userId);
-
-		$stmt = $db->prepare('DELETE FROM t:users WHERE ID = :id');
-		$stmt->bindTable('users', 'krs_users');
-		$stmt->bindParam('id', $userId, KPDO::TYPE_VARCHAR);
-		$stmt->execute();
+			$orm->query('krs_users')->where('ID', $userId)->delete();
+		});
 	}
 
 	// "Default" in the form (empty value) is stored as NULL, like the users
 	// who never chose and those of a deleted language (see
-	// ModelAdminLocalisationLanguage): KPDO would turn null into ''.
-	private function hasLanguage($data) {
-		return isset($data['language']) && $data['language'] !== '';
+	// ModelAdminLocalisationLanguage).
+	private function language($data) {
+		return isset($data['language']) && $data['language'] !== '' ? $data['language'] : null;
 	}
 
 	// The other ways a user logs in: PIN / RFID tag (krs_users_auth) and API
 	// keys, and the addresses they may log in from (krs_users_ip_rules).
 	// Installations made before those tables may not have them yet: nothing
 	// to delete there.
-	private function deleteCredentials($db, $userId) {
+	private function deleteCredentials($userId) {
 		foreach (array('krs_users_auth', 'krs_api_keys', 'krs_users_ip_rules') as $table) {
-			try {
-				$stmt = $db->prepare('DELETE FROM t:credentials WHERE USER_ID = :user_id');
-				$stmt->bindTable('credentials', $table);
-				$stmt->bindParam('user_id', $userId, KPDO::TYPE_INTEGER);
-				$stmt->execute();
-			} catch (KPDOException $e) {
-				// table missing
+			if ($this->hasTable($table)) {
+				$this->orm->query($table)->where('USER_ID', $userId)->delete();
 			}
 		}
 	}
@@ -189,7 +141,7 @@ class ModelAdminUserUser extends Model {
 	// whether the installation has the IP access rules (tools/upgrade.php
 	// adds them to the installations made before 2.0)
 	public function hasIpAccess() {
-		return $this->ipRulesDb() !== null;
+		return $this->hasTable('krs_users_ip_rules');
 	}
 
 	// The IP access of the user (see Auth::auth_ip_allowed()): array('mode'
@@ -197,21 +149,21 @@ class ModelAdminUserUser extends Model {
 	// the installation doesn't have the rules. No enabled rules, or an "all"
 	// rule, is 'all'.
 	public function getIpAccess($userId) {
-		$db = $this->ipRulesDb();
-
-		if (!$db) {
+		if (!$this->hasIpAccess()) {
 			return null;
 		}
 
-		$stmt = $db->prepare("SELECT TYPE, VALUE FROM t:ip_rules WHERE USER_ID = :user_id AND ENABLED <> 0 ORDER BY ID");
-		$stmt->bindTable('ip_rules', 'krs_users_ip_rules');
-		$stmt->bindParam('user_id', $userId, KPDO::TYPE_INTEGER);
-		$stmt->execute();
+		$rows = $this->orm->query('krs_users_ip_rules')
+			->select('TYPE', 'VALUE')
+			->where('USER_ID', $userId)
+			->where('ENABLED <>', 0)
+			->orderBy('ID')
+			->get();
 
 		$all = true;
 		$rules = array();
 
-		while (($rule = $stmt->fetch(KPDO::FETCH_ASSOC))) {
+		foreach ($rows as $rule) {
 			$type = strtolower(trim((string) $rule['TYPE']));
 
 			if ($type === 'all') {
@@ -234,139 +186,93 @@ class ModelAdminUserUser extends Model {
 	// ("cidr"), already checked by the controller. false if the installation
 	// doesn't have the rules.
 	public function setIpAccess($userId, $mode, array $rules) {
-		$db = $this->ipRulesDb();
-
-		if (!$db) {
+		if (!$this->hasIpAccess()) {
 			return false;
 		}
-
-		$stmt = $db->prepare('DELETE FROM t:ip_rules WHERE USER_ID = :user_id');
-		$stmt->bindTable('ip_rules', 'krs_users_ip_rules');
-		$stmt->bindParam('user_id', $userId, KPDO::TYPE_INTEGER);
-		$stmt->execute();
 
 		if ($mode !== 'restricted') {
 			$rules = array('');
 		}
 
-		$type = '';
-		$value = '';
-		$enabled = 1;
 		$createdDate = (int) date('Ymd');
 		$createdTime = date('H:i:s') . ':' . sprintf('%03d', (int) (microtime(true) * 1000) % 1000);
-
-		$stmt = $db->prepare('INSERT INTO t:ip_rules (USER_ID, TYPE, VALUE, ENABLED, CREATED_DATE, CREATED_TIME) VALUES (:user_id, :type, :value, :enabled, :created_date, :created_time)');
-		$stmt->bindTable('ip_rules', 'krs_users_ip_rules');
-		$stmt->bindParam('user_id', $userId, KPDO::TYPE_INTEGER);
-		$stmt->bindParam('type', $type, KPDO::TYPE_VARCHAR);
-		$stmt->bindParam('value', $value, KPDO::TYPE_VARCHAR);
-		$stmt->bindParam('enabled', $enabled, KPDO::TYPE_INTEGER);
-		$stmt->bindParam('created_date', $createdDate, KPDO::TYPE_INTEGER);
-		$stmt->bindParam('created_time', $createdTime, KPDO::TYPE_VARCHAR);
+		$rows = array();
 
 		foreach ($rules as $value) {
-			$type = ($mode !== 'restricted') ? 'all' : ((strpos($value, '/') !== false) ? 'cidr' : 'single');
-			$stmt->execute();
+			$rows[] = array(
+				'USER_ID'      => $userId,
+				'TYPE'         => ($mode !== 'restricted') ? 'all' : ((strpos($value, '/') !== false) ? 'cidr' : 'single'),
+				'VALUE'        => $value,
+				'ENABLED'      => 1,
+				'CREATED_DATE' => $createdDate,
+				'CREATED_TIME' => $createdTime,
+			);
 		}
+
+		$this->orm->transaction('krs_users_ip_rules', function ($orm) use ($userId, $rows) {
+			$orm->query('krs_users_ip_rules')->where('USER_ID', $userId)->delete();
+			$orm->table('krs_users_ip_rules')->insertMany($rows);
+		});
 
 		return true;
 	}
 
-	// the connection of krs_users_ip_rules, null if it isn't registered
-	private function ipRulesDb() {
-		$schema = $this->schema;
-
-		return ($schema && $schema->hasTable('krs_users_ip_rules')) ? $schema->connectionFor('krs_users_ip_rules') : null;
+	// a table registered and in the database (the ones of 2.0 may be missing)
+	private function hasTable($table) {
+		return $this->schema->hasTable($table) && $this->orm->schemaOf($table)->exists();
 	}
 
 	public function getUser($userId) {
-		$db = UtilityDB::getDBfromTable('krs_users');
-		$stmt = $db->prepare('SELECT * FROM t:users WHERE ID = :id');
-		$stmt->bindTable('users', 'krs_users');
-		$stmt->bindParam('id', $userId, KPDO::TYPE_VARCHAR);
-		$stmt->execute();
-
-		return $stmt->fetch();
+		return $this->orm->query('krs_users')->where('ID', $userId)->first();
 	}
 
 	public function getUserByUsername($username) {
-		$db = UtilityDB::getDBfromTable('krs_users');
-		$stmt = $db->prepare('SELECT * FROM t:users WHERE USERNAME = :username');
-		$stmt->bindTable('users', 'krs_users');
-		$stmt->bindParam('username', $username, KPDO::TYPE_VARCHAR);
-		$stmt->execute();
-
-		return $stmt->fetch();
+		return $this->orm->query('krs_users')->where('USERNAME', $username)->first();
 	}
 
 	public function getUsers($data = array()) {
-		$db = UtilityDB::getDBfromTable('krs_users');
-
-		$sql = 'SELECT * FROM t:users';
-
-		// search text always as a parameter: it used to go into the query as it
-		// was (and without quotes, so the query didn't even work)
-		if (!empty($data['filter_autocomplete'])) {
-			$sql .= " WHERE (FIRSTNAME LIKE :needle OR LASTNAME LIKE :needle OR USERNAME LIKE :needle)";
-		}
-
-		$sortable = array('USERNAME', 'ACTIVATION', 'REGISTR_DATA');
-		$sql .= ' ORDER BY ' . ((isset($data['sort']) && in_array($data['sort'], $sortable)) ? $data['sort'] : 'USERNAME');
-		$sql .= (isset($data['order']) && $data['order'] === 'DESC') ? ' DESC' : ' ASC';
-
-		$stmt = $db->prepare($sql);
-		$stmt->bindTable('users', 'krs_users');
+		$query = $this->orm->query('krs_users');
 
 		if (!empty($data['filter_autocomplete'])) {
-			$needle = '%' . $data['filter_autocomplete'] . '%';
-			$stmt->bindParam('needle', $needle, KPDO::TYPE_VARCHAR);
+			$needle = (string) $data['filter_autocomplete'];
+
+			$query->whereAny(function ($q) use ($needle) {
+				$q->where('FIRSTNAME CONTAINS', $needle)->where('LASTNAME CONTAINS', $needle)->where('USERNAME CONTAINS', $needle);
+			});
 		}
+
+		$sortable = array('USERNAME', 'ACTIVATION', 'REGISTER_DATA');
+		$sort = (isset($data['sort']) && in_array($data['sort'], $sortable, true)) ? $data['sort'] : 'USERNAME';
+		$query->orderBy(array($sort => (isset($data['order']) && $data['order'] === 'DESC') ? 'DESC' : 'ASC'));
 
 		if (isset($data['start']) || isset($data['limit'])) {
-			$start = max(0, (int) $data['start']);
-			$limit = ($data['limit'] < 1) ? 20 : $data['limit'];
-
-			$stmt->limit($start, $limit);
+			$query->limit((!isset($data['limit']) || $data['limit'] < 1) ? 20 : (int) $data['limit'])
+				->offset(max(0, isset($data['start']) ? (int) $data['start'] : 0));
 		}
 
-		$stmt->execute();
-
-		return $stmt->fetchAll();
+		return $query->get();
 	}
 
 	public function getTotalUsers() {
-		$db = UtilityDB::getDBfromTable('krs_users');
-		$stmt = $db->prepare('SELECT COUNT(*) AS total FROM t:users');
-		$stmt->bindTable('users', 'krs_users');
-		$stmt->execute();
-
-		$row = $stmt->fetch();
-
-		return $row['total'];
+		return $this->orm->query('krs_users')->count();
 	}
 
 	public function getUserGroupByUserId($userId) {
-		$db = UtilityDB::getDBfromTable('krs_usergroups');
-		$stmt = $db->prepare('SELECT g.* FROM t:usergroups, t:user_usergroup_map WHERE g.ID = ug.GROUP_ID AND ug.USER_ID = :user_id');
-		$stmt->bindTable('usergroups', 'krs_usergroups', 'g');
-		$stmt->bindTable('user_usergroup_map', 'krs_user_usergroup_map', 'ug');
-		$stmt->bindParam('user_id', $userId, KPDO::TYPE_INTEGER);
-		$stmt->execute();
-
-		return $stmt->fetchAll();
+		return $this->orm->query('krs_usergroups g')
+			->join('krs_user_usergroup_map ug', 'ug.GROUP_ID', 'g.ID')
+			->where('ug.USER_ID', $userId)
+			->select('g.*')
+			->get();
 	}
 
 	public function getModuleByUserId($userId) {
-		$db = UtilityDB::getDBfromTable('krs_users_modules_map');
-		$stmt = $db->prepare('SELECT m.ID, m.NAME FROM t:users_modules, t:modules WHERE um.USER_ID = :id AND um.MODULE_ID = m.ID');
-		$stmt->bindTable('modules', 'krs_modules', 'm');
-		$stmt->bindTable('users_modules', 'krs_users_modules_map', 'um');
-		$stmt->bindParam('id', $userId, KPDO::TYPE_VARCHAR);
-		$stmt->execute();
-
 		// Each user has at most one associated module (saveUserModule writes a
 		// single row), so a single row is correct here.
-		return $stmt->fetch();
+		return $this->orm->query('krs_users_modules_map um')
+			->join('krs_modules m', 'm.ID', 'um.MODULE_ID')
+			->where('um.USER_ID', $userId)
+			->select('m.ID', 'm.NAME')
+			->first();
 	}
 }
 ?>

@@ -128,6 +128,19 @@ final class Orm {
 	}
 
 	/**
+	 * A query written by hand, once per database, in
+	 * krsobjm/<module>/sql/<name>.php (see OrmNamedQuery): for what
+	 * query() can't say.
+	 *
+	 *   $this->orm->named('shop/sales_by_agent', array('from' => $from))->get();
+	 *
+	 * @return OrmNamedQuery
+	 */
+	public function named($name, array $params = array()) {
+		return new OrmNamedQuery($this, $name, $params);
+	}
+
+	/**
 	 * Runs $work($orm) in a transaction on the connection of $table: committed
 	 * if it returns, rolled back if it throws (and the exception goes on).
 	 * Returns what $work returns. Inside a transaction already open on the

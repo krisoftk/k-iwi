@@ -1,53 +1,32 @@
 <?php
 class ModelAdminUserGroup extends Model {
 	public function addUserGroup($data) {
-		$db = UtilityDB::getDBfromTable('krs_usergroups');
+		return $this->orm->transaction('krs_usergroups', function ($orm) use ($data) {
+			$groupId = $orm->table('krs_usergroups')->insert(array('PARENT_ID' => 0, 'NAME' => $data['name']));
 
-		$stmt = $db->prepare('INSERT INTO t:usergroups (PARENT_ID, NAME) VALUES (0, :name)');
-		$stmt->bindTable('usergroups', 'krs_usergroups');
-		$stmt->bindParam('name', $data['name'], KPDO::TYPE_VARCHAR);
-		$stmt->execute();
+			$this->saveProgs($groupId, $data['progs']);
+			$this->saveModule($groupId, $data['module']);
 
-		$groupId = $db->lastInsertId();
-
-		$this->saveProgs($db, $groupId, $data['progs']);
-		$this->saveModule($db, $groupId, $data['module']);
-
-		return $groupId;
+			return $groupId;
+		});
 	}
 
 	public function editUserGroup($groupId, $data) {
-		$db = UtilityDB::getDBfromTable('krs_usergroups');
+		$this->orm->transaction('krs_usergroups', function ($orm) use ($groupId, $data) {
+			$orm->query('krs_usergroups')->where('ID', $groupId)->update(array('NAME' => $data['name']));
 
-		$stmt = $db->prepare('UPDATE t:usergroups SET NAME = :name WHERE ID = :id');
-		$stmt->bindTable('usergroups', 'krs_usergroups');
-		$stmt->bindParam('name', $data['name'], KPDO::TYPE_VARCHAR);
-		$stmt->bindParam('id', $groupId, KPDO::TYPE_VARCHAR);
-		$stmt->execute();
-
-		$this->saveProgs($db, $groupId, $data['progs']);
-		$this->saveModule($db, $groupId, $data['module']);
+			$this->saveProgs($groupId, $data['progs']);
+			$this->saveModule($groupId, $data['module']);
+		});
 	}
 
 	// $progs: program id => array('read' => 1, 'write' => 1, 'delete' => 1),
 	// the levels ticked in the form (EXECUTION_ENABLED is "delete"). A
 	// program with no level ticked isn't saved.
-	private function saveProgs($db, $groupId, $progs) {
-		$stmt = $db->prepare('DELETE FROM t:progs_usergroups_map WHERE GROUP_ID = :group_id');
-		$stmt->bindTable('progs_usergroups_map', 'krs_progs_usergroups_map');
-		$stmt->bindParam('group_id', $groupId, KPDO::TYPE_VARCHAR);
-		$stmt->execute();
+	private function saveProgs($groupId, $progs) {
+		$this->orm->query('krs_progs_usergroups_map')->where('GROUP_ID', $groupId)->delete();
 
-		$progId = $read = $write = $delete = 0;
-		$stmt = $db->prepare('INSERT INTO t:progs_usergroups_map
-			(PROG_ID, GROUP_ID, READ_ENABLED, WRITE_ENABLED, EXECUTION_ENABLED)
-			VALUES (:prog_id, :group_id, :read, :write, :delete)');
-		$stmt->bindTable('progs_usergroups_map', 'krs_progs_usergroups_map');
-		$stmt->bindParam('group_id', $groupId, KPDO::TYPE_INTEGER);
-		$stmt->bindParam('prog_id', $progId, KPDO::TYPE_INTEGER);
-		$stmt->bindParam('read', $read, KPDO::TYPE_INTEGER);
-		$stmt->bindParam('write', $write, KPDO::TYPE_INTEGER);
-		$stmt->bindParam('delete', $delete, KPDO::TYPE_INTEGER);
+		$rows = array();
 
 		foreach ((array) $progs as $id => $levels) {
 			$progId = (int) $id;
@@ -56,123 +35,75 @@ class ModelAdminUserGroup extends Model {
 			$delete = empty($levels['delete']) ? 0 : 1;
 
 			if ($progId > 0 && ($read || $write || $delete)) {
-				$stmt->execute();
+				$rows[] = array('PROG_ID' => $progId, 'GROUP_ID' => $groupId, 'READ_ENABLED' => $read, 'WRITE_ENABLED' => $write, 'EXECUTION_ENABLED' => $delete);
 			}
 		}
+
+		$this->orm->table('krs_progs_usergroups_map')->insertMany($rows);
 	}
 
-	private function saveModule($db, $groupId, $moduleId) {
-		$stmt = $db->prepare('DELETE FROM t:usergroups_modules_map WHERE USERGROUP_ID = :group_id');
-		$stmt->bindTable('usergroups_modules_map', 'krs_usergroups_modules_map');
-		$stmt->bindParam('group_id', $groupId, KPDO::TYPE_VARCHAR);
-		$stmt->execute();
-
-		$stmt = $db->prepare('INSERT INTO t:usergroups_modules_map (MODULE_ID, USERGROUP_ID) VALUES (:module_id, :group_id)');
-		$stmt->bindTable('usergroups_modules_map', 'krs_usergroups_modules_map');
-		$stmt->bindParam('group_id', $groupId, KPDO::TYPE_INTEGER);
-		$stmt->bindParam('module_id', $moduleId, KPDO::TYPE_INTEGER);
-		$stmt->execute();
+	private function saveModule($groupId, $moduleId) {
+		$this->orm->query('krs_usergroups_modules_map')->where('USERGROUP_ID', $groupId)->delete();
+		$this->orm->table('krs_usergroups_modules_map')->insert(array('MODULE_ID' => $moduleId, 'USERGROUP_ID' => $groupId));
 	}
 
 	// The mappings go too: left behind, a new group that got the same ID
 	// back (a partial restore, old MySQL versions after a restart) would
 	// silently inherit its module (e.g. admin access) and its permissions.
 	public function deleteUserGroup($groupId) {
-		$db = UtilityDB::getDBfromTable('krs_usergroups');
+		$this->orm->transaction('krs_usergroups', function ($orm) use ($groupId) {
+			foreach (array('krs_progs_usergroups_map' => 'GROUP_ID', 'krs_usergroups_modules_map' => 'USERGROUP_ID', 'krs_user_usergroup_map' => 'GROUP_ID') as $table => $column) {
+				$orm->query($table)->where($column, $groupId)->delete();
+			}
 
-		foreach (array('krs_progs_usergroups_map' => 'GROUP_ID', 'krs_usergroups_modules_map' => 'USERGROUP_ID', 'krs_user_usergroup_map' => 'GROUP_ID') as $table => $column) {
-			$stmt = $db->prepare('DELETE FROM t:map WHERE ' . $column . ' = :group_id');
-			$stmt->bindTable('map', $table);
-			$stmt->bindParam('group_id', $groupId, KPDO::TYPE_INTEGER);
-			$stmt->execute();
-		}
-
-		$stmt = $db->prepare('DELETE FROM t:usergroups WHERE ID = :id');
-		$stmt->bindTable('usergroups', 'krs_usergroups');
-		$stmt->bindParam('id', $groupId, KPDO::TYPE_VARCHAR);
-		$stmt->execute();
+			$orm->query('krs_usergroups')->where('ID', $groupId)->delete();
+		});
 	}
 
 	public function getUserGroup($id) {
-		$db = UtilityDB::getDBfromTable('krs_usergroups');
-		$stmt = $db->prepare('SELECT * FROM t:usergroups WHERE ID = :id');
-		$stmt->bindTable('usergroups', 'krs_usergroups');
-		$stmt->bindParam('id', $id, KPDO::TYPE_VARCHAR);
-		$stmt->execute();
-
-		return $stmt->fetch();
+		return $this->orm->query('krs_usergroups')->where('ID', $id)->first();
 	}
 
 	public function getUserGroups($data = array()) {
-		$db = UtilityDB::getDBfromTable('krs_usergroups');
-
-		$sql = 'SELECT g.*, m.NAME AS MODULE_NAME FROM t:groups, t:usergroups_modules_map, t:modules
-			WHERE g.ID = um.USERGROUP_ID AND um.MODULE_ID = m.ID';
+		$query = $this->orm->query('krs_usergroups g')
+			->join('krs_usergroups_modules_map um', 'um.USERGROUP_ID', 'g.ID')
+			->join('krs_modules m', 'm.ID', 'um.MODULE_ID')
+			->select('g.*', 'm.NAME AS MODULE_NAME');
 
 		$sortable = array('NAME', 'MODULE_NAME');
-		$sql .= ' ORDER BY ' . ((isset($data['sort']) && in_array($data['sort'], $sortable)) ? $data['sort'] : 'MODULE_NAME');
-		$sql .= (isset($data['order']) && $data['order'] === 'DESC') ? ' DESC' : ' ASC';
-
-		$stmt = $db->prepare($sql);
-		$stmt->bindTable('groups', 'krs_usergroups', 'g');
-		$stmt->bindTable('usergroups_modules_map', 'krs_usergroups_modules_map', 'um');
-		$stmt->bindTable('modules', 'krs_modules', 'm');
+		$sort = (isset($data['sort']) && in_array($data['sort'], $sortable, true)) ? $data['sort'] : 'MODULE_NAME';
+		$query->orderBy(array($sort => (isset($data['order']) && $data['order'] === 'DESC') ? 'DESC' : 'ASC'));
 
 		if (isset($data['start']) || isset($data['limit'])) {
-			$start = max(0, (int) $data['start']);
-			$limit = ($data['limit'] < 1) ? 20 : $data['limit'];
-
-			$stmt->limit($start, $limit);
+			$query->limit((!isset($data['limit']) || $data['limit'] < 1) ? 20 : (int) $data['limit'])
+				->offset(max(0, isset($data['start']) ? (int) $data['start'] : 0));
 		}
 
-		$stmt->execute();
-
-		return $stmt->fetchAll();
+		return $query->get();
 	}
 
 	public function getTotalUserGroups() {
-		$db = UtilityDB::getDBfromTable('krs_usergroups');
-		$stmt = $db->prepare('SELECT COUNT(*) AS total FROM t:groups');
-		$stmt->bindTable('groups', 'krs_usergroups');
-		$stmt->execute();
-
-		$row = $stmt->fetch();
-
-		return $row['total'];
+		return $this->orm->query('krs_usergroups')->count();
 	}
 
 	public function getProgByGroupId($id) {
-		$db = UtilityDB::getDBfromTable('krs_progs');
-		$stmt = $db->prepare('SELECT p.*, pg.READ_ENABLED, pg.WRITE_ENABLED, pg.EXECUTION_ENABLED FROM t:progs, t:progs_usergroups_map WHERE p.ID = pg.PROG_ID AND pg.GROUP_ID = :group_id');
-		$stmt->bindTable('progs', 'krs_progs', 'p');
-		$stmt->bindTable('progs_usergroups_map', 'krs_progs_usergroups_map', 'pg');
-		$stmt->bindParam('group_id', $id, KPDO::TYPE_INTEGER);
-		$stmt->execute();
-
-		return $stmt->fetchAll();
+		return $this->orm->query('krs_progs p')
+			->join('krs_progs_usergroups_map pg', 'pg.PROG_ID', 'p.ID')
+			->where('pg.GROUP_ID', $id)
+			->select('p.*', 'pg.READ_ENABLED', 'pg.WRITE_ENABLED', 'pg.EXECUTION_ENABLED')
+			->get();
 	}
 
 	public function getModuleByGroupId($id) {
-		$db = UtilityDB::getDBfromTable('krs_usergroups_modules_map');
-		$stmt = $db->prepare('SELECT m.ID, m.NAME FROM t:usergroups_modules_map, t:modules WHERE um.USERGROUP_ID = :id AND um.MODULE_ID = m.ID');
-		$stmt->bindTable('usergroups_modules_map', 'krs_usergroups_modules_map', 'um');
-		$stmt->bindTable('modules', 'krs_modules', 'm');
-		$stmt->bindParam('id', $id, KPDO::TYPE_VARCHAR);
-		$stmt->execute();
-
-		return $stmt->fetch();
+		return $this->orm->query('krs_usergroups_modules_map um')
+			->join('krs_modules m', 'm.ID', 'um.MODULE_ID')
+			->where('um.USERGROUP_ID', $id)
+			->select('m.ID', 'm.NAME')
+			->first();
 	}
 
 	public function getTotalUsersByGroupId($id) {
-		$db = UtilityDB::getDBfromTable('krs_user_usergroup_map');
-		$stmt = $db->prepare('SELECT COUNT(*) AS total FROM t:user_usergroup_map WHERE GROUP_ID = :id');
-		$stmt->bindTable('user_usergroup_map', 'krs_user_usergroup_map');
-		$stmt->bindParam('id', $id, KPDO::TYPE_INTEGER);
-		$stmt->execute();
-
-		$row = $stmt->fetch();
-
-		return $row['total'];
+		return $this->orm->query('krs_user_usergroup_map')->where('GROUP_ID', $id)->count();
 	}
 }
 ?>

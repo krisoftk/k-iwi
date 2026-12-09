@@ -3,86 +3,76 @@ class ModelStandardMenu extends Model {
 	public function create_menu($user, $type, $parent_id = 0) {
 		try {
 			$array_menu = null;
-			
-			if (($db = UtilityDB::getDBfromTable("krs_menu_type"))) {
-					
-				$stmt_menutype = $db->prepare("SELECT * FROM t:krs_menu_type WHERE MENUTYPE = :type");
-				$stmt_menutype->bindTable("krs_menu_type", "krs_menu_type");
-				$stmt_menutype->bindParam(":type", $type, KPDO::TYPE_VARCHAR);
-				$stmt_menutype->execute();
-					
-				$menutype = $stmt_menutype->fetch(KPDO::FETCH_ASSOC);
-	
-				$stmt_menuitems = $db->prepare("SELECT * FROM t:krs_menuitems WHERE MENUTYPE_ID = :menutype_id AND PARENT_ID = :parent_id ORDER BY ORDERING, ID ASC");
-				$stmt_menuitems->bindTable("krs_menuitems", "krs_menuitems");
-				$stmt_menuitems->bindParam(":menutype_id", $menutype['ID'], KPDO::TYPE_INTEGER);
-				$stmt_menuitems->bindParam(":parent_id", $parent_id, KPDO::TYPE_INTEGER);
-				$stmt_menuitems->execute();
-	
-				if ($stmt_menuitems->rowCount() > 0) {
-					while ($menuitem = $stmt_menuitems->fetch(KPDO::FETCH_ASSOC)) {
-	
-						$stmt_prog_menuitems = $db->prepare("SELECT * FROM t:krs_progs_menuitems_map WHERE MENUITEMS_ID = :menuitem_id ");
-						$stmt_prog_menuitems->bindTable("krs_progs_menuitems_map", "krs_progs_menuitems_map");
-						$stmt_prog_menuitems->bindParam(":menuitem_id", $menuitem['ID'], KPDO::TYPE_INTEGER);
-						$stmt_prog_menuitems->execute();
-	
-						if (!($prog_menuitem = $stmt_prog_menuitems->fetch(KPDO::FETCH_ASSOC))) {
-							continue;
-						} else {
-							if ($array_menu == null) {
-								$array_menu = array();
-							}
-	
-							$link = '';
-							$title = '';
-							$children = null;
-							if ($prog_menuitem['PROG_ID'] != -1) {
-									
-								$stmt_prog = $db->prepare("SELECT * FROM t:krs_progs WHERE ID = :id");
-								$stmt_prog->bindTable("krs_progs", "krs_progs");
-								$stmt_prog->bindParam(":id", $prog_menuitem['PROG_ID'], KPDO::TYPE_INTEGER);
-								$stmt_prog->execute();
-	
-								$prog = $stmt_prog->fetch(KPDO::FETCH_ASSOC);
-								
-								$args = '';
-								if($prog['PATTERN'] == '' || $prog['PATTERN'] == 'direct') {
-									$args = 'pattern=direct';
-								}
 
-								// the item shows up only if the user can run what it opens,
-								// with the access level that route needs (e.g. "New" =
-								// write), the same check as krsobjp/index.php
-								$path = $this->generete_path_prog($prog, $db);
-								if ($path === '' || ($args ? !$user->hasPermission($prog['ID']) : !$this->can_run($user, $path))) { continue; }
-								$link = 'javascript:actionKAJAX(\'' . $this->url->link($path, $args, 'SSL') . '\', null, \'\', \'get\')';
-								$title = $menuitem['TITLE'];
-									
-							} else {
-								$link = null;
-								$title = $menuitem['TITLE'];
-							}
-							
-							$children = $this->create_menu($user, $type, $menuitem['ID']);
-							
-							$array_menu[] = array(
-								'title' => $title,
-								'link' => $link,
-								'children' => $children
-							);
-						}
-					}
-				}
+			$menutype = $this->orm->query('krs_menu_type')->where('MENUTYPE', (string) $type)->first();
+
+			if (!$menutype) {
+				return null;
 			}
-			
+
+			$menuitems = $this->orm->query('krs_menuitems')
+				->where('MENUTYPE_ID', $menutype['ID'])
+				->where('PARENT_ID', $parent_id)
+				->orderBy('ORDERING, ID')
+				->get();
+
+			foreach ($menuitems as $menuitem) {
+				// the first program of the item (-1: a heading, opening nothing)
+				$prog_menuitem = $this->orm->query('krs_progs_menuitems_map')->where('MENUITEMS_ID', $menuitem['ID'])->orderBy('PROG_ID')->first();
+
+				if (!$prog_menuitem) {
+					continue;
+				}
+
+				if ($array_menu == null) {
+					$array_menu = array();
+				}
+
+				$link = '';
+				$title = '';
+				$children = null;
+				if ($prog_menuitem['PROG_ID'] != -1) {
+					$prog = $this->orm->query('krs_progs')->where('ID', $prog_menuitem['PROG_ID'])->first();
+
+					// a program that no longer exists opens nothing
+					if (!$prog) {
+						continue;
+					}
+
+					$args = '';
+					if ($prog['PATTERN'] == '' || $prog['PATTERN'] == 'direct') {
+						$args = 'pattern=direct';
+					}
+
+					// the item shows up only if the user can run what it opens,
+					// with the access level that route needs (e.g. "New" =
+					// write), the same check as krsobjp/index.php
+					$path = $this->generete_path_prog($prog);
+					if ($path === '' || ($args ? !$user->hasPermission($prog['ID']) : !$this->can_run($user, $path))) { continue; }
+					$link = 'javascript:actionKAJAX(\'' . $this->url->link($path, $args, 'SSL') . '\', null, \'\', \'get\')';
+					$title = $menuitem['TITLE'];
+
+				} else {
+					$link = null;
+					$title = $menuitem['TITLE'];
+				}
+
+				$children = $this->create_menu($user, $type, $menuitem['ID']);
+
+				$array_menu[] = array(
+					'title' => $title,
+					'link' => $link,
+					'children' => $children
+				);
+			}
+
 			return $array_menu;
-			
+
 		} catch (KPDOException $e) {
 			trigger_error((string) $e, E_USER_WARNING);
 		}
 	}
-	
+
 	// "Direct" program (empty PATTERN or 'direct') matching a route requested
 	// with pattern=direct: the path of every direct program is rebuilt exactly
 	// as the menu does and compared, on real files, with the requested one.
@@ -91,16 +81,12 @@ class ModelStandardMenu extends Model {
 	public function find_direct_prog($route) {
 		$target = realpath(DIR_MODULE . $route);
 
-		if (!$target || !($db = UtilityDB::getDBfromTable("krs_progs"))) {
+		if (!$target) {
 			return false;
 		}
 
-		$stmt_progs = $db->prepare("SELECT * FROM t:krs_progs WHERE PATTERN = '' OR PATTERN = 'direct'");
-		$stmt_progs->bindTable("krs_progs", "krs_progs");
-		$stmt_progs->execute();
-
-		while (($prog = $stmt_progs->fetch(KPDO::FETCH_ASSOC))) {
-			$path = $this->generete_path_prog($prog, $db);
+		foreach ($this->orm->query('krs_progs')->where('PATTERN', array('', 'direct'))->orderBy('ID')->get() as $prog) {
+			$path = $this->generete_path_prog($prog);
 
 			if ($path && realpath(DIR_MODULE . $path) === $target) {
 				return $prog;
@@ -156,9 +142,7 @@ class ModelStandardMenu extends Model {
 	// parameters ("tabellone&tabella=VAT"): they belong to the link, not to
 	// the route, so they are left out.
 	public function prog_route($prog) {
-		$db = UtilityDB::getDBfromTable("krs_progs");
-
-		return $db ? $this->route_only($this->generete_path_prog($prog, $db)) : '';
+		return $this->route_only($this->generete_path_prog($prog));
 	}
 
 	private function route_only($path) {
@@ -202,19 +186,11 @@ class ModelStandardMenu extends Model {
 	// its methods), comparing real files, so variants like
 	// "customers//customers" don't slip through.
 	private function controller_progs($action) {
-		if (!($db = UtilityDB::getDBfromTable("krs_progs"))) {
-			return array();
-		}
-
 		$requestedFile = realpath($action->getFile());
 		$progs = array();
 
-		$stmt_progs = $db->prepare("SELECT * FROM t:krs_progs WHERE PATTERN <> '' AND PATTERN <> 'direct'");
-		$stmt_progs->bindTable("krs_progs", "krs_progs");
-		$stmt_progs->execute();
-
-		while (($prog = $stmt_progs->fetch(KPDO::FETCH_ASSOC))) {
-			$path = $this->route_only($this->generete_path_prog($prog, $db));
+		foreach ($this->orm->query('krs_progs')->where('PATTERN NOT IN', array('', 'direct'))->orderBy('ID')->get() as $prog) {
+			$path = $this->route_only($this->generete_path_prog($prog));
 
 			if ($path && realpath((new Action($path))->getFile()) === $requestedFile) {
 				$progs[] = $prog;
@@ -237,82 +213,48 @@ class ModelStandardMenu extends Model {
 			return true;
 		}
 
-		if (!($db = UtilityDB::getDBfromTable("krs_modules"))) {
-			return false;
-		}
-
-		$stmt = $db->prepare("SELECT ID FROM t:krs_modules WHERE NAME = :name");
-		$stmt->bindTable("krs_modules", "krs_modules");
-		$stmt->bindParam(":name", $segments[0], KPDO::TYPE_VARCHAR);
-		$stmt->execute();
-
-		return (bool) $stmt->fetch(KPDO::FETCH_ASSOC);
+		return $this->orm->query('krs_modules')->where('NAME', $segments[0])->exists();
 	}
 
-	private function generete_path_prog($prog, $db) {
-		try {
-			$stmt_progs_modules_map = $db->prepare("SELECT * FROM t:krs_progs_modules_map WHERE PROG_ID = :prog_id");
-			$stmt_progs_modules_map->bindTable("krs_progs_modules_map", "krs_progs_modules_map");
-			$stmt_progs_modules_map->bindParam(":prog_id", $prog['ID'], KPDO::TYPE_INTEGER);
-			$stmt_progs_modules_map->execute();
-				
-			$map = $stmt_progs_modules_map->fetch(KPDO::FETCH_ASSOC);
+	private function generete_path_prog($prog) {
+		// the module of the program (the first, if more)
+		$map = $this->orm->query('krs_progs_modules_map')->where('PROG_ID', $prog['ID'])->orderBy('MODULE_ID')->first();
 
-			// a program of no module (e.g. one used only as a permission
-			// flag) opens no route
-			if (!$map) {
-				return '';
-			}
-				
-			$stmt_modules = $db->prepare("SELECT * FROM t:krs_modules WHERE ID = :id");
-			$stmt_modules->bindTable("krs_modules", "krs_modules");
-				
-			$suffix = '';
-			if($prog['PATTERN'] == '') {
-				$suffix = '.php';
-			}
-			$module = $this->generete_path_module($stmt_modules, $map['MODULE_ID']);
+		// a program of no module (e.g. one used only as a permission
+		// flag) opens no route
+		if (!$map) {
+			return '';
+		}
 
-			return $module === '' ? '' : $module . "/" . $prog['PROG'] . $suffix;
-		} catch (KPDOException $e) {
-			trigger_error((string) $e, E_USER_WARNING);
+		$suffix = '';
+		if ($prog['PATTERN'] == '') {
+			$suffix = '.php';
+		}
+		$module = $this->generete_path_module($map['MODULE_ID']);
+
+		return $module === '' ? '' : $module . "/" . $prog['PROG'] . $suffix;
+	}
+
+	private function generete_path_module($module_id) {
+		$module = $this->orm->query('krs_modules')->where('ID', $module_id)->first();
+
+		// a module that no longer exists ('' all the way up)
+		if (!$module) {
+			return '';
+		}
+
+		if ($module['PARENT_ID'] != 0) {
+			$parent = $this->generete_path_module($module['PARENT_ID']);
+
+			return $parent === '' ? '' : $parent . "/" . $module['NAME'];
+		} else {
+			return $module['NAME'];
 		}
 	}
-	
-	private function generete_path_module(iStatement $stmt_modules, $module_id) {
-		try {
-			$stmt_modules->bindParam(":id", $module_id, KPDO::TYPE_INTEGER);
-			$stmt_modules->execute();
-	
-			$module = $stmt_modules->fetch(KPDO::FETCH_ASSOC);
 
-			// a module that no longer exists ('' all the way up)
-			if (!$module) {
-				return '';
-			}
-
-			if ($module['PARENT_ID'] != 0) {
-				$parent = $this->generete_path_module($stmt_modules, $module['PARENT_ID']);
-
-				return $parent === '' ? '' : $parent . "/" . $module['NAME'];
-			} else {
-				return $module['NAME'];
-			}
-		} catch (KPDOException $e) {
-			trigger_error((string) $e, E_USER_WARNING);
-		}
-	}
-	
 	public function create_menu_label() {
-		$extension_data = array();
-		
-		$db = UtilityDB::getDBfromTable('krs_modules');
-		$stmt = $db->prepare('SELECT * FROM t:krs_modules');
-		$stmt->bindTable('krs_modules', 'krs_modules');
-		$stmt->execute();
-		
-		while ($result = $stmt->fetch()) {
-			$this->language->load($result['NAME'] . '/menu');
+		foreach ($this->orm->query('krs_modules')->orderBy('ID')->pluck('NAME') as $name) {
+			$this->language->load($name . '/menu');
 		}
 	}
 }

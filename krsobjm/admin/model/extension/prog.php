@@ -1,47 +1,51 @@
 <?php
 class ModelAdminExtensionProg extends Model {
+	/**
+	 * The programs by title, each with MENU_TITLE: the texts of the menu
+	 * items through which it is actually reachable (krs_menuitems), in
+	 * alphabetical order and separated by ", "; NULL for a program without
+	 * a menu item of its own (e.g. the ".../insert" actions, reachable only
+	 * from a button inside another screen).
+	 */
 	public function getProgs($data = array()) {
-		$db = UtilityDB::getDBfromTable('krs_progs');
-
-		// MENU_TITLE = text of the menu item through which the program is
-		// actually reachable (krs_menuitems); a prog without a menu item of
-		// its own (e.g. the ".../insert" actions, reachable only from a
-		// button inside another screen) has it NULL.
-		$sql = 'SELECT p.*, GROUP_CONCAT(DISTINCT mi.TITLE SEPARATOR \', \') AS MENU_TITLE
-			FROM t:progs
-			LEFT JOIN t:progs_menuitems_map ON (pm.PROG_ID = p.ID)
-			LEFT JOIN t:menuitems ON (mi.ID = pm.MENUITEMS_ID)
-			GROUP BY p.ID
-			ORDER BY p.TITLE';
-
-		$sql .= (isset($data['order']) && $data['order'] === 'DESC') ? ' DESC' : ' ASC';
-
-		$stmt = $db->prepare($sql);
-		$stmt->bindTable('progs', 'krs_progs', 'p');
-		$stmt->bindTable('progs_menuitems_map', 'krs_progs_menuitems_map', 'pm');
-		$stmt->bindTable('menuitems', 'krs_menuitems', 'mi');
+		$query = $this->orm->query('krs_progs p')
+			->orderBy(array('p.TITLE' => (isset($data['order']) && $data['order'] === 'DESC') ? 'DESC' : 'ASC'), 'p.ID');
 
 		if (isset($data['start']) || isset($data['limit'])) {
-			$start = max(0, (int) $data['start']);
-			$limit = ($data['limit'] < 1) ? 20 : $data['limit'];
-
-			$stmt->limit($start, $limit);
+			$query->limit((!isset($data['limit']) || $data['limit'] < 1) ? 20 : (int) $data['limit'])
+				->offset(max(0, isset($data['start']) ? (int) $data['start'] : 0));
 		}
 
-		$stmt->execute();
+		$progs = $query->get();
 
-		return $stmt->fetchAll();
+		if (!$progs) {
+			return array();
+		}
+
+		$titles = array();
+
+		$items = $this->orm->query('krs_progs_menuitems_map pm')
+			->join('krs_menuitems mi', 'mi.ID', 'pm.MENUITEMS_ID')
+			->where('pm.PROG_ID', array_column($progs, 'ID'))
+			->select('pm.PROG_ID', 'mi.TITLE')
+			->orderBy('mi.TITLE')
+			->get();
+
+		foreach ($items as $item) {
+			if ($item['TITLE'] !== null && !in_array($item['TITLE'], isset($titles[$item['PROG_ID']]) ? $titles[$item['PROG_ID']] : array(), true)) {
+				$titles[$item['PROG_ID']][] = $item['TITLE'];
+			}
+		}
+
+		foreach ($progs as $i => $prog) {
+			$progs[$i]['MENU_TITLE'] = isset($titles[$prog['ID']]) ? implode(', ', $titles[$prog['ID']]) : null;
+		}
+
+		return $progs;
 	}
 
 	public function getTotalProgs() {
-		$db = UtilityDB::getDBfromTable('krs_progs');
-		$stmt = $db->prepare('SELECT COUNT(*) AS total FROM t:progs');
-		$stmt->bindTable('progs', 'krs_progs');
-		$stmt->execute();
-
-		$row = $stmt->fetch();
-
-		return $row['total'];
+		return $this->orm->query('krs_progs')->count();
 	}
 }
 ?>

@@ -138,25 +138,9 @@ class ModelAdminSettingSetting extends Model {
 	}
 
 	// Tries the connection with the given settings; '' if it works, otherwise
-	// the reason. The mysqli warnings of a failed attempt don't go to the
-	// log: the reason ends up in the message anyway.
+	// the reason (see KPDO::testConnection()).
 	public function testDatabase($driver, $host, $port, $user, $password, $name) {
-		set_error_handler(function () {
-			return true;
-		});
-
-		try {
-			$db = new KPDO($driver, $host, $port, $user, $password, $name);
-			$db->disconnect();
-
-			$error = '';
-		} catch (Throwable $e) {
-			$error = $e->getMessage();
-		}
-
-		restore_error_handler();
-
-		return $error;
+		return KPDO::testConnection($driver, $host, $port, $user, $password, $name);
 	}
 
 	// Safety copy of the current file, then a write on the file itself: a

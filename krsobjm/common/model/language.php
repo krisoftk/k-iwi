@@ -2,93 +2,56 @@
 class ModelCommonLanguage extends Model {
 
 	public function getLanguage($language_id) {
-		$query = $this->db->query("SELECT DISTINCT * FROM krs_languages WHERE ID = '" . (int)$language_id . "'");
+		$result = $this->orm->query('krs_languages')->where('ID', (int) $language_id)->first();
 
-		$result = $query->fetch();
-		
-		$language_data = array();
-		
-		if ($result) {
-			$language_data = array(
-				'id'          => $result['ID'],
-				'name'        => $result['NAME'],
-				'code'        => $result['CODE'],
-				'locale'      => $result['LOCALE'],
-				'image'       => $result['IMAGE'],
-				'directory'   => $result['DIRECTORY'],
-				'filename'    => $result['FILENAME'],
-				'sort_order'  => $result['SORT_ORDER'],
-				'status'      => $result['STATUS']
-			);
-		}
-		
-		return $language_data;
+		return $result ? $this->toData($result) : array();
 	}
 
 	public function getLanguages($data = array()) {
+		$query = $this->orm->query('krs_languages');
+
 		if ($data) {
-			$sql = "SELECT * FROM krs_languages";
+			$direction = (isset($data['order']) && ($data['order'] == 'DESC')) ? 'DESC' : 'ASC';
 
-			$sort_data = array(
-				'name',
-				'code',
-				'sort_order'
-			);
-
-			if (isset($data['sort']) && in_array($data['sort'], $sort_data)) {
-				$sql .= " ORDER BY " . $data['sort'];
+			if (isset($data['sort']) && in_array($data['sort'], array('name', 'code', 'sort_order'), true)) {
+				$query->orderBy(array(strtoupper($data['sort']) => $direction));
 			} else {
-				$sql .= " ORDER BY SORT_ORDER, NAME";
-			}
-
-			if (isset($data['order']) && ($data['order'] == 'DESC')) {
-				$sql .= " DESC";
-			} else {
-				$sql .= " ASC";
+				// as before: the direction applies to the last column
+				$query->orderBy('SORT_ORDER')->orderBy(array('NAME' => $direction));
 			}
 
 			if (isset($data['start']) || isset($data['limit'])) {
-				if ($data['start'] < 0) {
-					$data['start'] = 0;
-				}
-
-				if ($data['limit'] < 1) {
-					$data['limit'] = 20;
-				}
-
-				$sql .= " LIMIT " . (int)$data['start'] . "," . (int)$data['limit'];
+				$query->limit((!isset($data['limit']) || $data['limit'] < 1) ? 20 : (int) $data['limit'])
+					->offset(isset($data['start']) && $data['start'] > 0 ? (int) $data['start'] : 0);
 			}
 		} else {
-			
-			$sql = "SELECT * FROM krs_languages ORDER BY SORT_ORDER, NAME";
-			
+			$query->orderBy('SORT_ORDER, NAME');
 		}
-		
-		$query = $this->db->query($sql);
 
 		$language_data = array();
 
-		foreach ($query->fetchAll() as $result) {
-			$language_data[$result['CODE']] = array(
-				'id'          => $result['ID'],
-				'name'        => $result['NAME'],
-				'code'        => $result['CODE'],
-				'locale'      => $result['LOCALE'],
-				'image'       => $result['IMAGE'],
-				'directory'   => $result['DIRECTORY'],
-				'filename'    => $result['FILENAME'],
-				'sort_order'  => $result['SORT_ORDER'],
-				'status'      => $result['STATUS']
-			);
+		foreach ($query->get() as $result) {
+			$language_data[$result['CODE']] = $this->toData($result);
 		}
 
 		return $language_data;
 	}
 
 	public function getTotalLanguages() {
-		$query = $this->db->query("SELECT COUNT(*) AS total FROM krs_languages");
+		return $this->orm->query('krs_languages')->count();
+	}
 
-		$result = $query->fetch();
-		return $result['total'];
+	private function toData(array $result) {
+		return array(
+			'id'          => $result['ID'],
+			'name'        => $result['NAME'],
+			'code'        => $result['CODE'],
+			'locale'      => $result['LOCALE'],
+			'image'       => $result['IMAGE'],
+			'directory'   => $result['DIRECTORY'],
+			'filename'    => $result['FILENAME'],
+			'sort_order'  => $result['SORT_ORDER'],
+			'status'      => $result['STATUS']
+		);
 	}
 }

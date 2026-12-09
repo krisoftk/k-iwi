@@ -19,6 +19,19 @@ class Config {
 		return isset($this->items[$key]);
 	}
 
+	// the keys that start with $prefix, in the order they were read
+	public function keys($prefix = '') {
+		$keys = array();
+
+		foreach (array_keys($this->items) as $key) {
+			if (strncmp((string) $key, $prefix, strlen($prefix)) === 0) {
+				$keys[] = (string) $key;
+			}
+		}
+
+		return $keys;
+	}
+
 	public function load($filename) {
 		$file = DIR_CONFIG . $filename . '.ini';
 

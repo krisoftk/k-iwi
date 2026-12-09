@@ -157,6 +157,11 @@ $registry->set('url', $url);
 $log = new Log($config->get('setting.file_log'));
 $registry->set('log', $log);
 
+// SQL written by hand in the modules: sql.policy of config.ini (see SqlGuard)
+SqlGuard::fromConfig($config, function ($message) use ($log) {
+	$log->write($message);
+});
+
 // Errors: always on standard error (whoever runs it sees them), and in the
 // framework's log as on the site
 function error_handler($errno, $errstr, $errfile, $errline) {

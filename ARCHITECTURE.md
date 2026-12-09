@@ -11,7 +11,7 @@ themes, API keys and the generator from the user's side see `README.md`.
 | `krsobjl/` | **Library**: engine, DB layer, system classes, misc libraries, generator templates | no (`.htaccess` deny) |
 | `krsobjm/` | **Modules** (MVC code): `standard`, `admin`, `common`, `error`, `install` + application modules | no |
 | `config/` | `config.ini` (DB, framework, setting, help), `admin.ini` | no |
-| `tools/` | CLI only: `cli.php` (entry point), `api_key.php`, `upgrade.php` (they refuse non-CLI SAPI) | no |
+| `tools/` | CLI only: `cli.php` (entry point), `api_key.php`, `upgrade.php`, `check_sql.php` (they refuse non-CLI SAPI) | no |
 | `logs/`, `sessions/`, `backup/` | Runtime output (gitignored except `.gitkeep`/`.htaccess`) | no |
 | `krsobjd/` | Docs; `krsobjd/privati/` is private and gitignored | no |
 
@@ -254,6 +254,18 @@ The standard layout, which the generator also produces:
   refused with distinct/groups/aggregates/union/derived. `insertInto($table, $cols)` = INSERT ... SELECT on the target's
   connection (root compiler on the target, query compiled as sibling). `OrmTable::upsert($row, $update)` →
   `OrmDialect::upsert()`: MySQL ON DUPLICATE KEY UPDATE (values bound again), db2i MERGE with CAST-typed VALUES.
+- **SQL policy, point 4 (2.0)**: `SqlGuard` (`krsobjl/database/kpdo/SqlGuard.php`), called by `KPDO::prepare/exec/
+  query/createTable/createSchema/deleteTable` with the caller's file (`debug_backtrace`, frame above KPDO): a file
+  under `krsobjm/<module>/` follows `sql.policy.<module>` / `sql.policy` of config.ini (legacy | warn: logged once
+  per place | strict: `SqlGuardException extends KPDOException`); framework files and the `install` module always
+  pass; `admin`, `common`, `standard`, `error` are always strict. Configured in index.php/admin.php/tools/cli.php
+  (`SqlGuard::fromConfig()`, `Config::keys()`). Named queries: `Orm::named('module/name', $params)` →
+  `OrmNamedQuery` loads `krsobjm/<module>/sql/<name>.php` (table, params name => KPDO type or TYPE[], one text per
+  dialect; `{{table}}` → `OrmCompiler::tableSql()`, `:name` → bound; no comments; checked when loaded and by
+  `OrmNamedQuery::problems()`). `tools/check_sql.php`: token scan of the modules (statements, mysqli/PDO/odbc_*,
+  UtilityDB::getDBfromTable/getDBfromModule/get_connection_DB) plus named-query check; exit 1 on strict findings.
+  The admin, common and standard models are on the ORM (users, groups, languages, programs: GROUP_CONCAT done in PHP,
+  menu, scheduler); `DatabaseBackup` (was the admin backup model) and `KPDO::testConnection()` are framework.
 - **Tables per tenant (2.0)**: `{tenant}` (`SchemaRepository::TENANT`) in `krs_tables.NAME` (`app_{tenant}_items`) or in
   `krs_databases.NAME` (`shop_{tenant}`, one db/library per tenant). `SchemaRepository::table($n, $module, $tenant)`:
   TableSchema per (ID, tenant), `getName()` = physical name, `getRegisteredName()` = with {tenant}, `isPerTenant()`,
