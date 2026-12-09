@@ -4,7 +4,7 @@ Aggiornato al 9 dicembre 2026 · [English version](en_MANUAL.md)
 
 ## Cos'è K-iwi 2.0
 
-K-iwi è un framework PHP MVC per applicazioni gestionali, rilasciato da Krisoft con licenza GNU GPL 3.0. La 2.0 è il ramo `2.0` del repository `krisoftk/k-iwi1`, ancora in sviluppo: contiene tutto quello che c'è nella 1.x (1.0.0, 1.0.1, 1.1.0, 1.1.1) più lo schema delle tabelle, l'ORM, le tabelle per azienda e la policy sull'SQL scritto a mano.
+K-iwi è un framework PHP MVC per applicazioni gestionali, rilasciato da Krisoft con licenza GNU GPL 3.0. La 2.0 è il ramo `2.0` del repository `krisoftk/k-iwi`, ancora in sviluppo: contiene tutto quello che c'è nella 1.x (1.0.0, 1.0.1, 1.1.0, 1.1.1) più lo schema delle tabelle, l'ORM, le tabelle per azienda e la policy sull'SQL scritto a mano.
 
 Questa guida spiega in parole semplici come installarla da zero e come usare le funzioni. Il riferimento completo, in inglese, resta il [`README.md`](../README.md) nella radice del progetto; [`ARCHITECTURE.md`](../ARCHITECTURE.md) è la mappa del codice.
 
@@ -39,7 +39,7 @@ L'installazione si fa in sette passi: copiare i file, puntare Apache su `krsobjp
 1. **Scarica il ramo 2.0** sul server, fuori dalla cartella web pubblica:
 
    ```sh
-   git clone -b 2.0 https://github.com/krisoftk/k-iwi1.git /var/www/k-iwi
+   git clone -b 2.0 https://github.com/krisoftk/k-iwi.git /var/www/k-iwi
    ```
 
 2. **Punta Apache su `krsobjp/`**, l'unica cartella pubblica. Tutto il resto (configurazione, librerie, moduli, log) resta fuori dalla radice del sito:

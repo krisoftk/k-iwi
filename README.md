@@ -12,15 +12,21 @@ reference.
 
 ## Project status
 
-This is K-iwi 1.0: a stable, mature release that already powers several
+K-iwi 1.x is a stable, mature release that already powers several
 production applications built by Krisoft over the years. We're publishing it
-as open source as a first step to share the framework with the community that
-has supported our projects so far.
+as open source to share the framework with the community that has supported
+our projects so far.
 
-A more advanced K-iwi 2.0 is separately in development and will become the
-future direction of the framework. 1.0 isn't going away in the meantime: it's
-a solid foundation with real-world mileage, not just a proof of concept, and
-it will keep being useful for anyone building on it today.
+This repository holds every version of K-iwi:
+
+- `main`: the stable 1.x releases, one tag each (`v1.0.0` ... `v1.1.1`);
+- `2.0`: K-iwi 2.0, in development, built on 1.x (schema, ORM, tables per
+  tenant, SQL policy; see the [Release log](#release-log)). It will become
+  the future direction of the framework.
+
+1.x isn't going away in the meantime: it's a solid foundation with
+real-world mileage, and it will keep being useful for anyone building on it
+today.
 
 ## License
 
