@@ -1,6 +1,12 @@
 <?php
 /**
- * Reads and writes config/config.ini for Admin > Settings.
+ * Reads and writes the settings for Admin > Settings.
+ *
+ * config/config.ini holds the defaults (versioned, never written here);
+ * config/local.ini the values of this installation, written by the
+ * installer and by this page (not versioned). Config reads both, local.ini
+ * winning. The form shows the merged values and writes the changed ones to
+ * local.ini; the editor edits local.ini.
  *
  * The file is edited line by line (comments, order and sections stay where
  * they are) and every save goes through three checks: the text must be
@@ -10,19 +16,45 @@
 class ModelAdminSettingSetting extends Model {
 	const MAX_BACKUPS = 10;
 
+	// the file this page writes
 	public function path() {
+		return DIR_CONFIG . 'local.ini';
+	}
+
+	// the defaults, read only
+	public function basePath() {
 		return DIR_CONFIG . 'config.ini';
 	}
 
+	// local.ini as it is; a new one starts with its comment
 	public function read() {
+		if (!is_file($this->path())) {
+			return "; The settings of this installation: they apply over config/config.ini\n"
+				. "; (same keys). Written by the installer and by Admin > Settings.\n"
+				. "; Not versioned: it holds the password of the database.\n";
+		}
+
 		return (string) file_get_contents($this->path());
 	}
 
-	// needs to write the file and the backup folder (or create it)
+	public function readBase() {
+		return (string) file_get_contents($this->basePath());
+	}
+
+	// what Config reads: config.ini, then the given text of local.ini over it
+	public function effective($localText = null) {
+		$base = $this->parse($this->readBase());
+		$local = $this->parse($localText === null ? $this->read() : $localText);
+
+		return array_merge(is_array($base) ? $base : array(), is_array($local) ? $local : array());
+	}
+
+	// needs to write local.ini (or create it) and the backup folder
 	public function isWritable() {
 		$backup = DIR_CONFIG . 'backup';
+		$file = is_file($this->path()) ? is_writable($this->path()) : is_writable(DIR_CONFIG);
 
-		return is_writable($this->path()) && (is_dir($backup) ? is_writable($backup) : is_writable(DIR_CONFIG));
+		return $file && (is_dir($backup) ? is_writable($backup) : is_writable(DIR_CONFIG));
 	}
 
 	// Values of the ini text as Config reads them ("section.name" keys),
@@ -145,8 +177,9 @@ class ModelAdminSettingSetting extends Model {
 
 	// Safety copy of the current file, then a write on the file itself: a
 	// renamed temporary file would be atomic but would change the owner,
-	// permissions and ACL of config.ini (it would become the web server's).
-	// Without the safety copy nothing is written.
+	// permissions and ACL of the file (it would become the web server's).
+	// Without the safety copy nothing is written; a local.ini that doesn't
+	// exist yet has nothing to copy.
 	public function save($text) {
 		$dir = DIR_CONFIG . 'backup/';
 
@@ -154,7 +187,7 @@ class ModelAdminSettingSetting extends Model {
 			return false;
 		}
 
-		if (!copy($this->path(), $dir . 'config-' . date('Ymd-His') . '-' . bin2hex(random_bytes(2)) . '.ini')) {
+		if (is_file($this->path()) && !copy($this->path(), $dir . 'local-' . date('Ymd-His') . '-' . bin2hex(random_bytes(2)) . '.ini')) {
 			return false;
 		}
 
@@ -167,18 +200,19 @@ class ModelAdminSettingSetting extends Model {
 		return file_put_contents($this->path(), $text, LOCK_EX) === strlen($text);
 	}
 
-	// most recent first
+	// most recent first; config-*.ini are the copies of config.ini made
+	// before 2.0, when this page wrote it
 	public function backups() {
 		$backups = array();
 
-		foreach (glob(DIR_CONFIG . 'backup/config-*.ini') ?: array() as $file) {
+		foreach (array_merge(glob(DIR_CONFIG . 'backup/local-*.ini') ?: array(), glob(DIR_CONFIG . 'backup/config-*.ini') ?: array()) as $file) {
 			if ($this->isBackupName(basename($file))) {
 				$backups[] = array('name' => basename($file), 'time' => filemtime($file), 'size' => filesize($file));
 			}
 		}
 
 		usort($backups, function ($a, $b) {
-			return strcmp($b['name'], $a['name']);
+			return $b['time'] - $a['time'] ?: strcmp($b['name'], $a['name']);
 		});
 
 		return $backups;
@@ -193,7 +227,7 @@ class ModelAdminSettingSetting extends Model {
 	}
 
 	private function isBackupName($name) {
-		return (bool) preg_match('/^config-\d{8}-\d{6}-[0-9a-f]{4}\.ini$/', $name);
+		return (bool) preg_match('/^(local|config)-\d{8}-\d{6}-[0-9a-f]{4}\.ini$/', $name);
 	}
 
 	private function lines($text) {

@@ -4,9 +4,10 @@ class ControllerAdminSettingSetting extends Controller {
 
 	private $error = array();
 
-	// Known keys of config.ini: field type, optional (if empty the line is
-	// removed and the code's default applies), limits. The keys of the file
-	// that aren't here show up as text fields.
+	// Known keys of the settings: field type, optional (if empty the line is
+	// removed and the code's default applies), limits. The keys of the files
+	// that aren't here show up as text fields. The form shows config.ini with
+	// local.ini over it and writes to local.ini (ModelAdminSettingSetting).
 	private $schema = array(
 		'database.driver'               => array('type' => 'select'),
 		'database.host'                 => array('type' => 'text', 'required' => true),
@@ -161,7 +162,9 @@ class ControllerAdminSettingSetting extends Controller {
 	// Values to write (key => text, null = remove the line), or false with
 	// the errors in $this->error.
 	private function validateFields($text) {
-		$current = $this->model_admin_setting_setting->parse($text);
+		$current = $this->model_admin_setting_setting->effective($text);
+		$base = $this->model_admin_setting_setting->parse($this->model_admin_setting_setting->readBase());
+		$base = is_array($base) ? $base : array();
 		$posted = isset($this->request->post['config']) && is_array($this->request->post['config']) ? $this->request->post['config'] : array();
 		$values = array();
 
@@ -180,8 +183,10 @@ class ControllerAdminSettingSetting extends Controller {
 				continue;
 			}
 
+			// emptied: the line goes away; if config.ini has the key, an empty
+			// value in local.ini is needed to override it
 			if ($value === '' && !empty($spec['optional'])) {
-				$values[$key] = null;
+				$values[$key] = isset($base[$key]) ? '' : null;
 
 				continue;
 			}
@@ -203,7 +208,7 @@ class ControllerAdminSettingSetting extends Controller {
 
 		// only the changed lines are written: the rest of the file stays as it is
 		foreach ($values as $key => $value) {
-			if ($value === null ? !isset($current[$key]) : (isset($current[$key]) && (string) $current[$key] === $value)) {
+			if ($value === null ? !isset($current[$key]) : (isset($current[$key]) && (string) $current[$key] === $value && $value !== '')) {
 				unset($values[$key]);
 			}
 		}
@@ -293,8 +298,11 @@ class ControllerAdminSettingSetting extends Controller {
 			}
 		}
 
+		// what Config will read: config.ini with the new local.ini over it
+		$merged = $this->model_admin_setting_setting->effective($text);
+
 		foreach (array('database.driver', 'database.host', 'database.user', 'database.name') as $key) {
-			if (!isset($parsed[$key]) || $parsed[$key] === '') {
+			if (!isset($merged[$key]) || $merged[$key] === '') {
 				$this->error[$values === null ? 'editor' : 'warning'] = sprintf($this->language->get('error_missing'), $key);
 
 				return false;
@@ -303,7 +311,8 @@ class ControllerAdminSettingSetting extends Controller {
 
 		// with wrong database settings the site (admin included) wouldn't
 		// start anymore: the connection is tried before saving
-		$current = $this->model_admin_setting_setting->parse($this->model_admin_setting_setting->read());
+		$current = $this->model_admin_setting_setting->effective();
+		$parsed = $merged;
 		$dbChanged = false;
 
 		foreach (array('database.driver', 'database.host', 'database.port', 'database.user', 'database.password', 'database.name') as $key) {
@@ -338,8 +347,10 @@ class ControllerAdminSettingSetting extends Controller {
 	private function fieldKeys($text) {
 		$keys = array();
 
-		foreach ($this->model_admin_setting_setting->sections($text) as $sectionKeys) {
-			$keys = array_merge($keys, $sectionKeys);
+		foreach (array($this->model_admin_setting_setting->readBase(), $text) as $fileText) {
+			foreach ($this->model_admin_setting_setting->sections($fileText) as $sectionKeys) {
+				$keys = array_merge($keys, $sectionKeys);
+			}
 		}
 
 		foreach ($this->schema as $key => $spec) {
@@ -375,8 +386,7 @@ class ControllerAdminSettingSetting extends Controller {
 		$model = $this->model_admin_setting_setting;
 		$writable = $model->isWritable();
 		$text = $model->read();
-		$current = $model->parse($text);
-		$current = is_array($current) ? $current : array();
+		$current = $model->effective();
 		$posted = isset($this->request->post['config']) && is_array($this->request->post['config']) ? $this->request->post['config'] : null;
 
 		$this->data['writable'] = $writable;
@@ -390,8 +400,13 @@ class ControllerAdminSettingSetting extends Controller {
 		$this->data['action'] = $this->link('admin/setting/setting/save');
 		$this->data['action_editor'] = $this->link('admin/setting/setting/editor');
 
-		// sections of the file, plus those of the missing optional keys
-		$sections = $model->sections($text);
+		// sections of config.ini, then those only in local.ini, plus those of
+		// the missing optional keys
+		$sections = $model->sections($model->readBase());
+
+		foreach ($model->sections($text) as $section => $keys) {
+			$sections[$section] = array_values(array_unique(array_merge(isset($sections[$section]) ? $sections[$section] : array(), $keys)));
+		}
 
 		foreach ($this->schema as $key => $spec) {
 			$section = strstr($key, '.', true);

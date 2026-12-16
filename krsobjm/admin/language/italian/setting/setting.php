@@ -3,11 +3,11 @@
 $_['heading_title']         = 'Impostazioni';
 
 // Text
-$_['text_success']          = 'Impostazioni salvate. La copia precedente di config.ini è tra i backup.';
-$_['text_success_editor']   = 'config.ini salvato. La copia precedente è tra i backup.';
+$_['text_success']          = 'Impostazioni salvate in config/local.ini. La sua copia precedente è tra i backup.';
+$_['text_success_editor']   = 'config/local.ini salvato. La copia precedente è tra i backup.';
 $_['text_readonly']         = 'Il web server non può scrivere %s (o la sua cartella): le impostazioni sono in sola lettura. Rendi il file e la cartella scrivibili per modificarle da qui.';
-$_['text_editor_help']      = 'Il file config.ini così com\'è. Prima di salvare viene controllato che sia un file ini valido e, se cambiano i dati del database, che la connessione funzioni. La versione precedente finisce tra i backup.';
-$_['text_backup_help']      = 'Prima di ogni salvataggio viene tenuta una copia di config.ini (le ultime 10). Aprila nell\'editor e salvala per ripristinarla.';
+$_['text_editor_help']      = 'Il file config/local.ini così com\'è: le impostazioni di questa installazione, che valgono sopra i valori predefiniti di config/config.ini (stesse chiavi; config.ini qui non viene mai modificato). Prima di salvare viene controllato che sia un file ini valido e, se cambiano i dati del database, che la connessione funzioni. La versione precedente finisce tra i backup.';
+$_['text_backup_help']      = 'Prima di ogni salvataggio viene tenuta una copia di config/local.ini (le ultime 10; le copie config-... sono di config.ini, di prima della 2.0). Aprila nell\'editor e salvala per ripristinarla.';
 $_['text_no_backups']       = 'Nessun backup: verrà creato al primo salvataggio.';
 $_['text_backup_loaded']    = 'Nell\'editor c\'è il backup %s, non ancora salvato: salva per ripristinarlo.';
 $_['text_password_keep']    = 'Lascia vuoto per non cambiarla';
@@ -18,7 +18,7 @@ $_['tab_database']          = 'Database';
 $_['tab_framework']         = 'Aspetto';
 $_['tab_setting']           = 'Sistema';
 $_['tab_help']              = 'Aiuto';
-$_['tab_editor']            = 'Editor config.ini';
+$_['tab_editor']            = 'Editor local.ini';
 $_['tab_backup']            = 'Backup';
 
 // Column
@@ -85,7 +85,7 @@ $_['help_help_framework']                 = 'Voci del menu Aiuto dell\'admin. Vu
 $_['help_help_vendor']                    = 'Nel menu ha il nome di framework.author.';
 
 // Button
-$_['button_save_editor']    = 'Salva config.ini';
+$_['button_save_editor']    = 'Salva local.ini';
 $_['button_load_backup']    = 'Apri nell\'editor';
 
 // Error
@@ -102,5 +102,5 @@ $_['error_parse']           = 'Il file non è un ini valido e non è stato salva
 $_['error_missing']         = 'Manca la chiave %s (obbligatoria): il file non è stato salvato.';
 $_['error_database']        = 'Connessione al database non riuscita con i nuovi dati, niente è stato salvato: %s';
 $_['error_editor_size']     = 'Il testo supera %d KB.';
-$_['error_save']            = 'Scrittura di config.ini non riuscita.';
+$_['error_save']            = 'Scrittura di config/local.ini non riuscita.';
 ?>

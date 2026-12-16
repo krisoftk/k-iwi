@@ -16,6 +16,10 @@ backup/*
 # address of each installation, it mustn't be versioned
 config/installed.ini
 
+# Written by the installer and by Admin > Settings: the settings of each
+# installation over config/config.ini, database password included
+config/local.ini
+
 # Written by the installers before 2.0 (replaced by config/installed.ini,
 # see tools/upgrade.php): never to be versioned
 krsobjp/globals.php

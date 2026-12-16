@@ -32,9 +32,19 @@ class Config {
 		return $keys;
 	}
 
+	// load('config') reads config/config.ini (the defaults, versioned) and
+	// then config/local.ini if it exists: the values of this installation,
+	// written by the installer and by Admin > Settings (not versioned, it
+	// holds the database password). A key of local.ini wins.
 	public function load($filename) {
-		$file = DIR_CONFIG . $filename . '.ini';
+		$this->loadFile(DIR_CONFIG . $filename . '.ini', $filename);
 
+		if ($filename === 'config' && is_file(DIR_CONFIG . 'local.ini')) {
+			$this->loadFile(DIR_CONFIG . 'local.ini', 'local');
+		}
+	}
+
+	private function loadFile($file, $filename) {
 		if (!file_exists($file)) {
 			trigger_error('Error: Could not load config ' . $filename . '!');
 			exit();
