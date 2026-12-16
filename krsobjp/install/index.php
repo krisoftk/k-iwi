@@ -16,11 +16,10 @@
 define('KIWI_AREA', 'install');
 require_once(dirname(__DIR__, 2) . '/krsobjl/system/globals.php');
 
-// Already installed? The installer starts with a simple GET and asks for no
-// confirmation: on an existing installation it would insert the base data
-// again and rewrite config/installed.ini. Same criterion as the other entry
-// points: config/installed.ini (or the krsobjp/globals.php of the versions
-// before 2.0) holds the address of the installation.
+// Already installed? On an existing installation the installer would insert
+// the base data again and rewrite config/installed.ini. Same criterion as the
+// other entry points: config/installed.ini (or the krsobjp/globals.php of the
+// versions before 2.0) holds the address of the installation.
 if (kiwi_installation_urls() !== null) {
 	http_response_code(403);
 	header('Content-Type: text/plain; charset=utf-8');
@@ -54,15 +53,15 @@ $registry->set('load', $loader);
 
 $loader->library('system/install');
 
-// Config
+// Config: config.ini (defaults) and config/local.ini if a previous attempt
+// left one; the form starts from these values
 $config = new Config();
 $registry->set('config', $config);
 
 $config->load('config');
 
-// Database
-$db = new KPDO($config->get('database.driver'), $config->get('database.host'), $config->get('database.port'), $config->get('database.user'), $config->get('database.password'), $config->get('database.name'));
-$registry->set('db', $db);
+// Database: opened by the installer with the values of its form
+KPDO::setSqlMode($config->get('database.sql_mode'));
 
 // Request
 $request = new Request();

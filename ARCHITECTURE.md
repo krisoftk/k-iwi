@@ -12,7 +12,7 @@ a step-by-step guide and manual of 2.0 see [krsobjd/en_MANUAL.md](krsobjd/en_MAN
 | `krsobjp/` | **Public folder = DocumentRoot.** Entry points, JS, CSS, themes, fonts | yes |
 | `krsobjl/` | **Library**: engine, DB layer, system classes, misc libraries, generator templates | no (`.htaccess` deny) |
 | `krsobjm/` | **Modules** (MVC code): `standard`, `admin`, `common`, `error`, `install` + application modules | no |
-| `config/` | `config.ini` (DB, framework, setting, help), `admin.ini` | no |
+| `config/` | `config.ini` (defaults: DB, framework, setting, help; versioned, never written), `local.ini` (settings of the installation, written by the installer and Admin > Settings, gitignored, wins over config.ini), `installed.ini`, `admin.ini` | no |
 | `tools/` | CLI only: `cli.php` (entry point), `api_key.php`, `upgrade.php`, `check_sql.php` (they refuse non-CLI SAPI) | no |
 | `logs/`, `sessions/`, `backup/` | Runtime output (gitignored except `.gitkeep`/`.htaccess`) | no |
 | `krsobjd/` | Docs: `en_MANUAL.md` / `it_MANUALE.md` (installation guide and manual); `krsobjd/privati/` is private and gitignored | no |
@@ -38,7 +38,7 @@ All of them are plain front controllers that build a `Registry` by hand (no DI c
   site, but with `SessionMemory` (no PHP session), `User::loginForCli()` (existing, enabled user, no password)
   and the site's pre-action, so permissions apply as on the web. Defines `KIWI_CLI` (its own path).
   Output buffered; exit 1 if the final HTTP status is >= 400.
-- `krsobjp/install/index.php`: the **installer** (`install/step_1`). Returns 403 once installed.
+- `krsobjp/install/index.php`: the **installer** (`install/step_1`), a web form: requirements, database (connection tried, created if asked, refused if it has `krs_` tables), site, administrator. Writes `config/local.ini` then `config/installed.ini` last; a failure drops the `krs_` tables it made. Token in a cookie (double submit). Returns 403 once installed.
 
 Each entry point defines `KIWI_AREA` (`site`, `admin`, `cli`, `install`) and requires the static
 `krsobjl/system/globals.php`, which defines everything:
@@ -58,7 +58,7 @@ Each entry point defines `KIWI_AREA` (`site`, `admin`, `cli`, `install`) and req
    `audit_log()`, trusted-proxy handling, `is_admin_host()`, fatal error handlers).
 2. `krsobjl/common/bootstrap.php`: `load_library()` requires **every** library listed in
    `krsobjl/common/all_libraries.php`. There is no autoloader.
-3. Registry services, in this order: `load`, `config` (loads `config/config.ini`), `db` (KPDO,
+3. Registry services, in this order: `load`, `config` (loads `config/config.ini`, then `config/local.ini` over it), `db` (KPDO,
    from `[database]`), `url`, `log`, `request`, `response` (+ security headers: CSP, XFO, HSTS),
    `session` (`SessionDB` if `setting.use_session_db`, otherwise `SessionCookie`), `auth`, `document`, `user`.
    `schema` (`SchemaRepository`) right after `db` (site, admin, CLI): lazy, no query until used.
@@ -327,7 +327,7 @@ The standard layout, which the generator also produces:
 - **Misc libraries** (`krsobjl/misc/`, plain PHP, no Composer): `KReader` (csv/xls/xlsx/xml/SpreadsheetML),
   `KWriter`, `KPdf`, `KZip`, `KImport`, `KDownload`, `KParser`, `kout`, `utf8_*`, `Pagination`.
 - **Mail**: `krsobjl/system/mail.php`. **Log**: `Log` writes to `DIR_LOGS` (`setting.file_log`).
-- **Admin tools**: settings editor (backs up `config.ini` to `config/backup/`), backup/restore to `backup/`,
+- **Admin tools**: settings editor (merged view, writes `config/local.ini`, backs it up to `config/backup/`), backup/restore to `backup/`,
   error log viewer, import tables, languages, themes, users/groups.
 - **CLI**: `php tools/cli.php <route> --user=<name>`, `php tools/api_key.php create|list|revoke`, `php tools/upgrade.php --database=X [--apply]`
   (pre-1.0 → 1.0 schema, `--sync-programs=<modules>`).

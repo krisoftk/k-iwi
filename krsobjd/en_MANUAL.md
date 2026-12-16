@@ -13,7 +13,7 @@ This guide explains in plain words how to install it from scratch and how to use
 | `krsobjp/` | Entry points (`index.php` site, `admin.php` admin, `install/`), themes, JavaScript | Yes, the only one |
 | `krsobjl/` | Framework libraries: system, database (KPDO, schema, ORM), utilities | No |
 | `krsobjm/` | Modules: the framework's (`admin`, `common`, `standard`, `error`, `install`) and yours | No |
-| `config/` | `config.ini` (database and settings), `installed.ini` (address of the installation) | No |
+| `config/` | `config.ini` (defaults), `local.ini` (settings of the installation), `installed.ini` (address of the installation) | No |
 | `tools/` | Command line tools: `cli.php`, `upgrade.php`, `api_key.php`, `check_sql.php` | No |
 | `logs/`, `sessions/`, `backup/` | Error log, sessions in files, database backups | No |
 | `krsobjd/` | Documentation, this guide included | No |
@@ -34,7 +34,7 @@ The scheduler run from the command line needs PHP's `exec()` enabled (`popen()` 
 
 ## Installing from scratch
 
-The installation takes seven steps: copy the files, point Apache to `krsobjp/`, create the database, fill in `config.ini`, run the installer and change the `admin` password.
+The installation takes five steps: copy the files, point Apache to `krsobjp/`, make four folders writable, have a database, and open the site in the browser. No file has to be edited by hand.
 
 1. **Get the 2.0 branch** onto the server, outside the public web folder:
 
@@ -57,30 +57,21 @@ The installation takes seven steps: copy the files, point Apache to `krsobjp/`, 
 
 3. **Give the web server's user write access** to `config/`, `logs/`, `sessions/` and `backup/`. During development, if you use the code generator, to `krsobjm/` too.
 
-4. **Create an empty database** in `utf8mb4`:
+4. **Have a database** in `utf8mb4`, empty, and a user that can use it. If the user may create databases, the installer can create it; otherwise create it first:
 
    ```sql
    CREATE DATABASE kiwi CHARACTER SET utf8mb4;
    ```
 
-5. **Fill in the `[database]` section of `config/config.ini`.** The values in the file are only placeholders:
+5. **Open the site** (`https://yourserver/`) with the host name it will keep: as long as K-iwi isn't installed, every page leads to the installer. Its page:
+   - checks the server (PHP version, extensions, writable folders) and doesn't go on while something required is missing;
+   - asks for the database (type, server, port, name, user, password, and whether to create it), the name of the application, the default language, whether the links use HTTPS, and the administrator (user name, first and last name, email, password of at least 8 characters).
 
-   ```ini
-   [database]
-   database.driver = "mysql"        ; mysql for MySQL/MariaDB, odbc for the others
-   database.host = "127.0.0.1"
-   database.port = ""
-   database.user = "user"
-   database.password = "password"
-   database.name = "kiwi"
-   database.sql_mode = ""           ; optional, e.g. NO_ENGINE_SUBSTITUTION
-   ```
+   Before writing anything it tries the connection, and it refuses a database that already holds K-iwi tables (to update an installation there is `tools/upgrade.php`). Then it creates the tables, writes `config/local.ini` with the values of the form and `config/installed.ini` with the address of the site. If something fails halfway, it removes the tables it created and nothing is kept. At the end it shows **Installation complete** with the link to the home page, which asks you to log in with the administrator you have just created. From then on the installer answers 403.
 
-6. **Run the installer** by opening `https://yourserver/install/index.php` with the site's final host name: the installer saves it in `config/installed.ini`. If the page answers `OK` the installation is done; a blank page or any other message means an error in `config.ini` or in PHP's log. Once installed, the installer answers 403.
+Until the installer has run, whoever opens the site installs K-iwi and chooses the administrator. Run it as soon as the files are on the server, or keep the server unreachable until then.
 
-7. **Log in to the admin** at `https://yourserver/admin.php` with `admin` / `admin` and change the password at once: the framework requires it at the first login. The user side is at `https://yourserver/`.
-
-Until the installer has run, whoever opens that page installs K-iwi and chooses the `admin` password. Run it as soon as the files are on the server, or keep the server unreachable until then.
+**Where the settings are.** `config/config.ini` holds the defaults and is versioned: it's never written to. `config/local.ini`, written by the installer and by **System > Settings**, holds the values of this installation, database password included, and is not versioned (`.gitignore`): a key of `local.ini` wins over the same key of `config.ini`. So `git pull` updates the defaults without conflicts with your settings. Every key of `config.ini` can be set in `local.ini` too, also by hand.
 
 **Final checks.** The two pages `https://yourserver/` and `https://yourserver/admin.php` answer, `logs/error.txt` has no new errors, and `php tools/check_sql.php` ends with exit code 0.
 
@@ -117,7 +108,7 @@ The admin (`admin.php`) manages who gets in and what they see: users, groups wit
 | Users | Creates and edits users: name, username, email, password, status, groups, module, language. "IP access" limits the user to some addresses or networks (IPv4 and IPv6) |
 | User Groups | For each program, grants the levels **Read** (list, search), **Write** (new, change) and **Delete** |
 | Extensions > Modules | Installs and uninstalls modules; installing creates the module's menu items and programs |
-| System > Settings | Edits `config/config.ini` with a form per section or a text editor; before saving it checks the file and tries the connection, and keeps the last 10 copies in `config/backup/` |
+| System > Settings | Shows the settings (`config/config.ini` with `config/local.ini` over it) in a form per section, and writes the changes to `config/local.ini`, also with a text editor; before saving it checks the file and tries the connection, and keeps the last 10 copies in `config/backup/` |
 | System > Themes | Activates the site's or the admin's theme and shows the missing files |
 | System > Languages | Adds and edits languages; the texts travel as a single JSON file to download, translate and upload |
 | Tools > Generator | Writes a CRUD module for a registered table |
@@ -358,7 +349,7 @@ Every SQL statement given directly to KPDO (`prepare()`, `exec()`, `query()`, `c
 | `warn` (default) | Allowed, written to `logs/error.txt` once per place and request | To find where a module still writes SQL |
 | `strict` | Refused with `SqlGuardException` | New modules, or modules already moved to the ORM |
 
-It's set in `config/config.ini`:
+It's set in `config/local.ini` (or in `config/config.ini`, as a default for every installation):
 
 ```ini
 [sql]
@@ -438,7 +429,7 @@ Each job starts as a separate process, and a lock on `logs/scheduler.lock` keeps
 
 ## Settings, themes, languages, libraries, backup
 
-**Settings.** **System > Settings** edits `config/config.ini` and rewrites only the changed lines, keeping comments and order. The most useful keys:
+**Settings.** **System > Settings** writes the changed values to `config/local.ini` (never to `config.ini`, see [Installing from scratch](#installing-from-scratch)), rewriting only the changed lines and keeping comments and order. The most useful keys:
 
 | Key | Effect |
 | --- | --- |
@@ -470,9 +461,8 @@ Each job starts as a separate process, and a lock on `logs/scheduler.lock` keeps
 
 Before exposing an installation to a network you don't fully control, go through this list.
 
-- [ ] `admin` password changed (the framework keeps the other pages closed until you do); changing the username too is a good idea.
-- [ ] The example database credentials in `config/config.ini` replaced.
-- [ ] DocumentRoot on `krsobjp/`, because `config/config.ini` holds the database password.
+- [ ] The installer run at once, with a strong administrator password. On installations made before 2.0 with `admin`/`admin`, the password changed (the framework keeps the other pages closed until you do).
+- [ ] DocumentRoot on `krsobjp/`, because `config/local.ini` holds the database password.
 - [ ] `setting.error_display = "0"`.
 - [ ] Passwords of the other connections as `env:` or `file:`, not in the database.
 - [ ] The admin on a host of its own (`setting.admin_host`), so a flaw in the site can't use an administrator's session.

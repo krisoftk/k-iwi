@@ -13,7 +13,7 @@ Questa guida spiega in parole semplici come installarla da zero e come usare le 
 | `krsobjp/` | Punti d'ingresso (`index.php` sito, `admin.php` amministrazione, `install/`), temi, JavaScript | Sì, è l'unica |
 | `krsobjl/` | Librerie del framework: sistema, database (KPDO, schema, ORM), utilità | No |
 | `krsobjm/` | Moduli: quelli del framework (`admin`, `common`, `standard`, `error`, `install`) e i tuoi | No |
-| `config/` | `config.ini` (database e impostazioni), `installed.ini` (indirizzo dell'installazione) | No |
+| `config/` | `config.ini` (valori predefiniti), `local.ini` (impostazioni dell'installazione), `installed.ini` (indirizzo dell'installazione) | No |
 | `tools/` | Strumenti da riga di comando: `cli.php`, `upgrade.php`, `api_key.php`, `check_sql.php` | No |
 | `logs/`, `sessions/`, `backup/` | Log degli errori, sessioni su file, backup del database | No |
 | `krsobjd/` | Documentazione, compresa questa guida | No |
@@ -34,7 +34,7 @@ Lo scheduler lanciato da riga di comando richiede `exec()` abilitata in PHP (`po
 
 ## Installazione da zero
 
-L'installazione si fa in sette passi: copiare i file, puntare Apache su `krsobjp/`, creare il database, compilare `config.ini`, lanciare l'installer e cambiare la password di `admin`.
+L'installazione si fa in cinque passi: copiare i file, puntare Apache su `krsobjp/`, rendere scrivibili quattro cartelle, avere un database e aprire il sito nel browser. Nessun file va modificato a mano.
 
 1. **Scarica il ramo 2.0** sul server, fuori dalla cartella web pubblica:
 
@@ -53,34 +53,25 @@ L'installazione si fa in sette passi: copiare i file, puntare Apache su `krsobjp
    </Directory>
    ```
 
-   Non mettere altro dentro `krsobjp/` (backup, esportazioni, copie della configurazione): chiunque potrebbe scaricarlo. Con nginx, IIS o il server integrato di PHP gli `.htaccess` di protezione non valgono, quindi la DocumentRoot deve essere per forza `krsobjp/`.
+   Non mettere altro in `krsobjp/` (backup, esportazioni, copie della configurazione): chiunque potrebbe scaricarlo. Con nginx, IIS o il server integrato di PHP i file `.htaccess` di protezione non valgono, quindi lì la DocumentRoot deve essere `krsobjp/`.
 
-3. **Dai i permessi di scrittura** all'utente del web server su `config/`, `logs/`, `sessions/` e `backup/`. Durante lo sviluppo, se usi il generatore di codice, anche su `krsobjm/`.
+3. **Dai all'utente del web server i permessi di scrittura** su `config/`, `logs/`, `sessions/` e `backup/`. In sviluppo, se usi il generatore di codice, anche su `krsobjm/`.
 
-4. **Crea un database vuoto** in `utf8mb4`:
+4. **Prepara un database** in `utf8mb4`, vuoto, e un utente che possa usarlo. Se l'utente può creare database, lo crea l'installer; altrimenti crealo prima:
 
    ```sql
    CREATE DATABASE kiwi CHARACTER SET utf8mb4;
    ```
 
-5. **Compila la sezione `[database]` di `config/config.ini`.** I valori nel file sono solo segnaposto:
+5. **Apri il sito** (`https://tuoserver/`) con il nome host che avrà definitivamente: finché K-iwi non è installato, ogni pagina porta all'installer. La sua pagina:
+   - controlla il server (versione di PHP, estensioni, cartelle scrivibili) e non va avanti finché manca qualcosa di necessario;
+   - chiede il database (tipo, server, porta, nome, utente, password, e se crearlo), il nome dell'applicazione, la lingua predefinita, se i link usano HTTPS, e l'amministratore (username, nome e cognome, email, password di almeno 8 caratteri).
 
-   ```ini
-   [database]
-   database.driver = "mysql"        ; mysql per MySQL/MariaDB, odbc per gli altri
-   database.host = "127.0.0.1"
-   database.port = ""
-   database.user = "utente"
-   database.password = "password"
-   database.name = "kiwi"
-   database.sql_mode = ""           ; facoltativo, es. NO_ENGINE_SUBSTITUTION
-   ```
+   Prima di scrivere qualcosa prova la connessione, e rifiuta un database che contiene già tabelle di K-iwi (per aggiornare un'installazione c'è `tools/upgrade.php`). Poi crea le tabelle, scrive `config/local.ini` con i valori del modulo e `config/installed.ini` con l'indirizzo del sito. Se qualcosa va storto a metà, toglie le tabelle che ha creato e non resta niente. Alla fine mostra **Installation complete** con il link alla home, che chiede di accedere con l'amministratore appena creato. Da quel momento l'installer risponde 403.
 
-6. **Lancia l'installer** aprendo `https://tuoserver/install/index.php` con il nome host definitivo del sito: l'installer lo salva in `config/installed.ini`. Se la pagina risponde `OK` l'installazione è fatta; una pagina bianca o un altro messaggio indicano un errore in `config.ini` o nel log di PHP. Dopo l'installazione l'installer risponde 403.
+Finché l'installer non è stato eseguito, chi apre il sito installa K-iwi e sceglie l'amministratore. Eseguilo appena i file sono sul server, oppure tieni il server irraggiungibile fino a quel momento.
 
-7. **Entra nell'amministrazione** su `https://tuoserver/admin.php` con `admin` / `admin` e cambia subito la password: il framework lo impone al primo accesso. Il sito utente è su `https://tuoserver/`.
-
-Finché l'installer non è stato lanciato, chi apre quella pagina installa K-iwi e sceglie la password di `admin`. Lancialo appena i file sono sul server, oppure tieni il server irraggiungibile fino a quel momento.
+**Dove stanno le impostazioni.** `config/config.ini` contiene i valori predefiniti ed è versionato: non viene mai scritto. `config/local.ini`, scritto dall'installer e da **Sistema > Impostazioni**, contiene i valori di questa installazione, password del database compresa, e non è versionato (`.gitignore`): una chiave di `local.ini` vale sopra la stessa chiave di `config.ini`. Così `git pull` aggiorna i valori predefiniti senza conflitti con le tue impostazioni. Ogni chiave di `config.ini` si può mettere anche in `local.ini`, anche a mano.
 
 **Controlli finali.** Le due pagine `https://tuoserver/` e `https://tuoserver/admin.php` rispondono, `logs/error.txt` non contiene errori nuovi, e `php tools/check_sql.php` termina con codice 0.
 
@@ -117,7 +108,7 @@ L'amministrazione (`admin.php`) gestisce chi entra e cosa vede: utenti, gruppi c
 | Utenti | Crea e modifica gli utenti: nome, username, email, password, stato, gruppi, modulo, lingua. "Accesso IP" limita l'utente a indirizzi o reti (IPv4 e IPv6) |
 | Gruppi utente | Per ogni programma assegna i livelli **Lettura** (elenco, ricerca), **Scrittura** (nuovo, modifica) e **Cancellazione** |
 | Estensioni > Moduli | Installa e disinstalla i moduli; l'installazione crea le voci di menu e i programmi del modulo |
-| Sistema > Impostazioni | Modifica `config/config.ini` con un modulo per sezione o con un editor di testo; prima di salvare controlla il file e prova la connessione, e tiene le ultime 10 copie in `config/backup/` |
+| Sistema > Impostazioni | Mostra le impostazioni (`config/config.ini` con sopra `config/local.ini`) in un modulo per sezione e scrive le modifiche in `config/local.ini`, anche con un editor di testo; prima di salvare controlla il file e prova la connessione, e tiene le ultime 10 copie in `config/backup/` |
 | Sistema > Temi | Attiva il tema del sito o dell'admin e segnala i file che mancano |
 | Sistema > Lingue | Aggiunge e modifica le lingue; i testi viaggiano come un unico file JSON da scaricare, tradurre e ricaricare |
 | Strumenti > Generatore | Scrive un modulo CRUD per una tabella registrata |
@@ -358,7 +349,7 @@ Ogni istruzione SQL passata direttamente a KPDO (`prepare()`, `exec()`, `query()
 | `warn` (predefinita) | Permesso, scritto in `logs/error.txt` una volta per punto e per richiesta | Per scoprire dove un modulo scrive ancora SQL |
 | `strict` | Rifiutato con `SqlGuardException` | Moduli nuovi o già portati sull'ORM |
 
-Si imposta in `config/config.ini`:
+Si imposta in `config/local.ini` (oppure in `config/config.ini`, come valore predefinito per tutte le installazioni):
 
 ```ini
 [sql]
@@ -438,7 +429,7 @@ Ogni lavoro parte come un processo separato, e un lock su `logs/scheduler.lock` 
 
 ## Impostazioni, temi, lingue, librerie, backup
 
-**Impostazioni.** **Sistema > Impostazioni** modifica `config/config.ini` e riscrive solo le righe cambiate, lasciando commenti e ordine. Le chiavi più utili:
+**Impostazioni.** **Sistema > Impostazioni** scrive i valori cambiati in `config/local.ini` (mai in `config.ini`, vedi [Installazione da zero](#installazione-da-zero)), riscrivendo solo le righe cambiate e lasciando commenti e ordine. Le chiavi più utili:
 
 | Chiave | Effetto |
 | --- | --- |
@@ -470,9 +461,8 @@ Ogni lavoro parte come un processo separato, e un lock su `logs/scheduler.lock` 
 
 Prima di esporre un'installazione su una rete che non controlli del tutto, completa questa lista.
 
-- [ ] Password di `admin` cambiata (il framework blocca le altre pagine finché non lo fai); meglio cambiare anche lo username.
-- [ ] Credenziali di esempio del database in `config/config.ini` sostituite.
-- [ ] DocumentRoot su `krsobjp/`, perché `config/config.ini` contiene la password del database.
+- [ ] Installer eseguito subito, con una password robusta per l'amministratore. Sulle installazioni fatte prima della 2.0 con `admin`/`admin`, password cambiata (il framework blocca le altre pagine finché non lo fai).
+- [ ] DocumentRoot su `krsobjp/`, perché `config/local.ini` contiene la password del database.
 - [ ] `setting.error_display = "0"`.
 - [ ] Password delle altre connessioni come `env:` o `file:`, non nel database.
 - [ ] Amministrazione su un host dedicato (`setting.admin_host`), così un errore nel sito non può usare la sessione di un amministratore.

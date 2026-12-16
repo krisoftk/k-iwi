@@ -193,8 +193,8 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
     sessions in the database or in files, API keys and a scheduler.
   - Admin: users and user groups with Read / Write / Delete levels per
     program, modules, languages with downloadable/uploadable
-    language packs, Settings (config.ini through forms or a text editor,
-    with backups), site and admin themes, database Backup / Restore, error
+    language packs, Settings (config/local.ini through forms or a text
+    editor, with backups), site and admin themes, database Backup / Restore, error
     log, audit trail, and a code generator for CRUD modules.
   - Site themes: kiwi (the look of the admin, light and dark), dashboard,
     dashboard_2.0 and default. Languages: English, Italian, Bulgarian.
@@ -226,54 +226,48 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
    access, as a safety net if the DocumentRoot points to the project root by
    mistake. Only Apache reads it, and only where `AllowOverride` allows it
    (`AuthConfig` or `All`) on the project root's folders: nginx, IIS and
-   PHP's built-in server ignore it and serve `config/config.ini`, with the
+   PHP's built-in server ignore it and serve `config/local.ini`, with the
    database password, to anyone who asks. If the DocumentRoot really can't
    be `krsobjp`, K-iwi still works with the address ending in `/krsobjp/`
    (e.g. `https://example.com/krsobjp/`), but then the protection of
    everything else is up to that `.htaccess` or the web server's rules.
 
-2. **Create an empty database** in your database engine. With MySQL/MariaDB
+2. **Make `config/`, `logs/`, `sessions/` and `backup/` writable** by the
+   web server's user (and `krsobjm/` too, during development, to use the
+   code generator).
+
+3. **Have an empty database** and a user that can use it. With MySQL/MariaDB
    use the `utf8mb4` charset (e.g. `CREATE DATABASE kiwi CHARACTER SET
-   utf8mb4`), the one K-iwi connects with and creates its tables in.
+   utf8mb4`). If the user may create databases, the installer can create it.
 
-3. **Edit `config/config.ini`** and set the parameters of the `[database]`
-   section according to the database created in the previous step. The
-   `driver` parameter must be one of:
-   - `mysql` for a MySQL or MariaDB server;
-   - `odbc` for an ODBC compliant database server.
+4. **Open the site** in the browser (`https://yourserver/`), with the host
+   name it will keep: until K-iwi is installed every page leads to the
+   installer (`install/index.php`). No file has to be edited by hand. The
+   installer:
+   - checks the server (PHP version, extensions, writable folders);
+   - asks for the database (driver `mysql` for MySQL/MariaDB or `odbc`,
+     server, port, name, user, password, whether to create it), the name of
+     the application, the default language, whether the links use HTTPS, and
+     the administrator (user name, name, email, password);
+   - tries the connection and refuses a database that already holds K-iwi
+     tables (an existing installation is updated with `tools/upgrade.php`);
+   - creates the tables, writes `config/local.ini` (the settings, database
+     password included) and `config/installed.ini` (the address of the site).
+     If something fails halfway, the tables it created are removed and
+     nothing is kept.
 
-4. **Run the installer** by opening
+   At the end it shows **Installation complete** with the links to the home
+   page and to the admin (`admin.php`), where you log in with the
+   administrator you have just created. From then on the installer answers
+   403. Until then whoever opens the site installs K-iwi and chooses the
+   administrator: run it as soon as the files are on the server, or keep the
+   server unreachable until you have done so.
 
-   ```
-   http://yourserver/install/index.php
-   ```
-
-   where `yourserver` is the address that serves the `krsobjp` folder: open it
-   with the host name the site will have, because the installer saves this
-   address in `config/installed.ini` (the `config/` folder must be writable by
-   the web server). If you
-   see `OK` as a result, the framework is installed. Any other message, or a
-   blank page, means that something went wrong during the installation: check
-   `config/config.ini` and, if the problem persists, the PHP error log.
-
-   Once installed, the installer answers 403 (`config/installed.ini` holds
-   the address). Until then whoever opens it installs K-iwi with the default
-   `admin`/`admin` login, and whoever logs in first chooses its password:
-   run the installer and change the password as soon as the files are on the
-   server, or keep the server unreachable until you have done so.
-
-5. **Log in to the admin**:
-
-   ```
-   http://yourserver/admin.php
-   ```
-
-   Default user `admin`, default password `admin` — change it right away (see
-   [Security](#security)). The user side of the framework is at
-
-   ```
-   http://yourserver/
-   ```
+**Where the settings are.** `config/config.ini` holds the defaults and is
+versioned; it's never written to. `config/local.ini` holds the values of the
+installation and is ignored by git: it's read after `config.ini`, and its keys
+win. So `git pull` updates the defaults without touching your settings. Any
+key of `config.ini` can go in `local.ini` too, also by hand.
 
 ## Upgrading from an older version
 
@@ -283,6 +277,11 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
   The old `admin/` address still works: it sends to `admin.php`. **If the
   web server protects the admin by its folder** (a password or the allowed IPs
   on `/admin/` in the Apache configuration), move that rule to `admin.php`.
+- The settings of the installation can go in `config/local.ini` (ignored by
+  git), read after `config/config.ini` with its keys winning; Admin > Settings
+  writes there from now on. An installation whose values are in `config.ini`
+  keeps working as it is; moving them to `local.ini` (and restoring the
+  shipped `config.ini`) avoids conflicts at the next `git pull`.
 - The address of the installation is in `config/installed.ini` and no
   longer in the `krsobjp/globals.php` and `krsobjp/admin/globals.php` written
   by the old installer; the paths come from where the files are, so the
@@ -343,7 +342,8 @@ lists and the database lacks (they are given to no group: assign them in
 Admin > User Groups); the installer is only read, through
 `Install::definitions()`, not run.
 
-Host, user and password come from `config/config.ini`, the database is the
+Host, user and password come from `config/config.ini` and `config/local.ini`,
+the database is the
 one given. Try it on a copy first, and take a backup before running it on the
 real database. A copy keeps the name of the original in `krs_databases`, so
 the framework running on it would still use the original:
@@ -370,7 +370,7 @@ Every `name=value` becomes a GET parameter of the request. The page goes to
 standard output, errors to standard error and to the error log. The exit code
 is 1 when the route answers with an HTTP error (403 without permission, 404
 for a route that doesn't exist). No password is asked: whoever can run PHP on
-the server can already read `config/config.ini`. No session is started.
+the server can already read `config/local.ini`. No session is started.
 Run it as the web server's user (e.g. `crontab -u www-data -e`), so the files
 it writes stay usable by the site.
 
@@ -960,15 +960,17 @@ a module that uses them has to bring them.
 
 ## Settings
 
-**Admin > System > Settings** edits `config/config.ini`: a form with one tab
+**Admin > System > Settings** shows the settings as K-iwi reads them
+(`config/config.ini` with `config/local.ini` over it) in a form with one tab
 per section (known keys get labels, drop-downs and checks; any other key is
-shown as a text field) and a plain text editor for the whole file. Only the
-changed lines are rewritten, so comments and order stay as they are. Before
-saving, the file is checked to be valid ini, and if the database settings
-change the new connection is tried first: if it fails nothing is saved. A copy
-of the previous file goes to `config/backup/` (the last 10, ignored by git
-because they contain the database password) and can be reopened in the
-editor.
+shown as a text field), and writes the changed values to `config/local.ini`,
+never to `config.ini`. A plain text editor edits the whole `local.ini`. Only
+the changed lines are rewritten, so comments and order stay as they are.
+Before saving, the file is checked to be valid ini, and if the database
+settings change the new connection is tried first: if it fails nothing is
+saved. A copy of the previous `local.ini` goes to `config/backup/` (the last
+10, ignored by git because they contain the database password) and can be
+reopened in the editor.
 
 `database.sql_mode` sets the MySQL/MariaDB `sql_mode` of K-iwi's
 connections (empty or missing: the server's). Modules written for servers
@@ -988,9 +990,9 @@ The links of the admin's **Help** menu come from the `[help]` section of
 them to your own documentation or helpdesk, or leave a value empty to hide
 that entry. Only `http://` and `https://` addresses are used.
 
-The page needs write access to `config/config.ini` and to `config/` (for the
+The page needs write access to `config/local.ini` and to `config/` (for the
 backups); without it the page is read-only. On a production server you can
-keep `config/` read-only and change the file by hand.
+keep `config/` read-only and change `local.ini` by hand.
 
 ## Themes
 
@@ -1038,7 +1040,7 @@ the code.
 ## Backup / Restore
 
 **Admin > Tools > Backup / Restore** saves the tables of the framework
-database (the `[database]` section of `config/config.ini`, MySQL/MariaDB only)
+database (the `[database]` settings, MySQL/MariaDB only)
 to a `.sql` file written in PHP, so it works on hosting that can't run
 `mysqldump`. Every statement is on its own line and the last line holds the
 SHA-256 of the whole file. Sessions (`krs_session`) are left out unless you
@@ -1064,15 +1066,13 @@ delete the others.
 Before exposing an installation to any network you don't fully control (and
 before deploying to production in general):
 
-- **Change the default `admin`/`admin` login** immediately after your first
-  install: whoever logs in to the admin with the password `admin` is taken to
-  their own user form, and every other page stays closed until a new password
-  is saved. Changing the username too (Admin > Users) is a good idea.
-- **Change the example database credentials** shipped in `config/config.ini`
-  (`database.user` / `database.password`): they are placeholders, not meant
-  to be used as-is.
+- **Run the installer as soon as the files are on the server**, with a
+  strong administrator password: until then whoever opens the site installs
+  K-iwi. Installations made before 2.0 have the `admin`/`admin` login:
+  whoever logs in to the admin with the password `admin` is taken to their own
+  user form, and every other page stays closed until a new password is saved.
 - **Make sure the DocumentRoot points to `krsobjp`** (step 1 of the install):
-  `config/config.ini` holds the database password.
+  `config/local.ini` holds the database password.
 - **Keep the passwords of the other connections out of the database**: the
   connections added with Admin > Tools > Import Tables keep their password
   in `krs_databases`, readable by whoever reads that table (a backup, a
@@ -1089,7 +1089,7 @@ before deploying to production in general):
   decryption, `UtilityDB::setPasswordResolver(function ($row) { ... })`,
   registered before the first connection, gives the password of a
   `krs_databases` row (`null`: the rules above apply). The framework's own
-  connection keeps reading `config/config.ini`.
+  connection keeps reading `config/local.ini` (or `config.ini`).
 - **Failed logins are limited**: after 5 wrong passwords in 15 minutes for the
   same username from the same IP address, that pair can't log in until the
   15 minutes have passed (the table `krs_login_attempts` is created on its own
