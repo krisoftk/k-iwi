@@ -147,6 +147,17 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
   - ODBC: `limit()` of the statements works (it did nothing), `query()` of
     the connection works (it always failed), `fetchAll()` gives the rows in
     the style asked.
+  - Web installer: the first visit opens it, and it asks everything in the
+    browser (database, title, language, HTTPS, the administrator); nothing
+    is edited by hand. It can create the database, refuses one that already
+    holds K-iwi, and removes the tables it made if something fails (MySQL).
+  - Settings of the installation in `config/local.ini` (ignored by git),
+    read after `config/config.ini` with its keys winning: the installer and
+    Admin > Settings write there, `config.ini` only holds the defaults (no
+    database credentials). See [Upgrading](#from-1x-to-20).
+  - The version is defined once (`krsobjl/system/globals.php`), shown in
+    the admin's footer. Dates of registration and last visit as
+    `yyyy-mm-dd` (`tools/upgrade.php` converts the old ones).
 - **1.1.1** (2026-12-07) — fixes.
   - MySQL: after `commit()` or `rollBack()` the connection goes back to
     autocommit. Before, the writes made after a transaction were left
@@ -193,8 +204,8 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
     sessions in the database or in files, API keys and a scheduler.
   - Admin: users and user groups with Read / Write / Delete levels per
     program, modules, languages with downloadable/uploadable
-    language packs, Settings (config/local.ini through forms or a text
-    editor, with backups), site and admin themes, database Backup / Restore, error
+    language packs, Settings (config.ini through forms or a text editor,
+    with backups), site and admin themes, database Backup / Restore, error
     log, audit trail, and a code generator for CRUD modules.
   - Site themes: kiwi (the look of the admin, light and dark), dashboard,
     dashboard_2.0 and default. Languages: English, Italian, Bulgarian.
