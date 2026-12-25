@@ -16,7 +16,7 @@
  *   through the same checks as on the site (deny by default, programs and
  *   access levels). The user must exist and be enabled; no password is
  *   asked, because whoever can run PHP on the server can already read
- *   config/config.ini.
+ *   the settings in config/.
  * - Only the site's routes: the admin and the installer have their own
  *   entry points and their routes don't exist here.
  * - No session is started or stored (SessionMemory), no cookie is sent.

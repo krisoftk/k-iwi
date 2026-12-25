@@ -281,7 +281,10 @@ key of `config.ini` can go in `local.ini` too, also by hand.
   git), read after `config/config.ini` with its keys winning; Admin > Settings
   writes there from now on. An installation whose values are in `config.ini`
   keeps working as it is; moving them to `local.ini` (and restoring the
-  shipped `config.ini`) avoids conflicts at the next `git pull`.
+  shipped `config.ini`) avoids conflicts at the next `git pull`. The
+  `config.ini` of 2.0 has no database user, password and name (1.x shipped
+  example values) and its `framework.title_page` is `K-iwi`: put the values
+  your installation uses in `local.ini` before updating.
 - The address of the installation is in `config/installed.ini` and no
   longer in the `krsobjp/globals.php` and `krsobjp/admin/globals.php` written
   by the old installer; the paths come from where the files are, so the

@@ -35,10 +35,10 @@
  * bcrypt. The tables of the modules are not touched, except for the charset
  * with --all-tables.
  *
- * Host, user and password come from config/config.ini; database.name is not
- * used, the database is always the one given. Run it on a copy first, and
- * take a backup before running it on the real one. Every step checks before
- * acting, so it can be run again.
+ * Host, user and password come from the settings (config/config.ini and
+ * config/local.ini); database.name is not used, the database is always the
+ * one given. Run it on a copy first, and take a backup before running it on
+ * the real one. Every step checks before acting, so it can be run again.
  *
  * The report never shows what the tables hold: only counts and the names of
  * tables, columns, modules and programs.
