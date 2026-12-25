@@ -216,8 +216,17 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
 
 ## How to install
 
-1. **Copy K-iwi to your server** and point the web server's DocumentRoot to
-   the `krsobjp` folder (the only public one). Everything else —
+A step-by-step guide, with the commands for a Debian or Ubuntu server, is in
+the manual: [Installing from scratch](krsobjd/en_MANUAL.md#installing-from-scratch)
+([in Italian](krsobjd/it_MANUALE.md#installazione-da-zero)).
+
+1. **Copy K-iwi to your server**, outside the public web folder: the
+   **Source code (zip)** of a version on the
+   [Releases](https://github.com/krisoftk/k-iwi/releases) page, or
+   `git clone -b <version> https://github.com/krisoftk/k-iwi.git` (e.g.
+   `-b v2.0.0-beta.2`; `-b 2.0` follows the development of 2.0). Then
+   point the web server's DocumentRoot to the `krsobjp` folder (the only
+   public one). Everything else —
    configuration, libraries, modules, logs, sessions — stays outside the web
    root. Apache example:
 
@@ -245,11 +254,18 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
 
 2. **Make `config/`, `logs/`, `sessions/` and `backup/` writable** by the
    web server's user (and `krsobjm/` too, during development, to use the
-   code generator).
+   code generator), e.g. on Debian/Ubuntu
+   `sudo chown -R www-data:www-data config logs sessions backup`.
 
 3. **Have an empty database** and a user that can use it. With MySQL/MariaDB
-   use the `utf8mb4` charset (e.g. `CREATE DATABASE kiwi CHARACTER SET
-   utf8mb4`). If the user may create databases, the installer can create it.
+   use the `utf8mb4` charset. If the user may create databases, the
+   installer can create it. For instance:
+
+   ```sql
+   CREATE DATABASE kiwi CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+   CREATE USER 'kiwi'@'localhost' IDENTIFIED BY 'a-strong-password';
+   GRANT ALL PRIVILEGES ON kiwi.* TO 'kiwi'@'localhost';
+   ```
 
 4. **Open the site** in the browser (`https://yourserver/`), with the host
    name it will keep: until K-iwi is installed every page leads to the

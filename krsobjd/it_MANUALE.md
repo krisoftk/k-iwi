@@ -1,6 +1,6 @@
 # K-iwi 2.0: installazione e manuale
 
-Aggiornato al 9 dicembre 2026 · [English version](en_MANUAL.md)
+Aggiornato al 25 dicembre 2026 · [English version](en_MANUAL.md)
 
 ## Cos'è K-iwi 2.0
 
@@ -34,46 +34,107 @@ Lo scheduler lanciato da riga di comando richiede `exec()` abilitata in PHP (`po
 
 ## Installazione da zero
 
-L'installazione si fa in cinque passi: copiare i file, puntare Apache su `krsobjp/`, rendere scrivibili quattro cartelle, avere un database e aprire il sito nel browser. Nessun file va modificato a mano.
+Questa guida usa come esempio un server **Debian o Ubuntu** con Apache e MariaDB sulla stessa macchina; su altri sistemi i comandi cambiano poco (per esempio l'utente del web server si chiama `apache` invece di `www-data`). Servono un accesso da terminale con `sudo` e una ventina di minuti. Nessun file di K-iwi va modificato a mano: tutto quello che serve lo chiede l'installer nel browser.
 
-1. **Scarica il ramo 2.0** sul server, fuori dalla cartella web pubblica:
+### 1. Installa i programmi necessari
 
-   ```sh
-   git clone -b 2.0 https://github.com/krisoftk/k-iwi.git /var/www/k-iwi
-   ```
+```sh
+sudo apt update
+sudo apt install apache2 libapache2-mod-php php-mysql mariadb-server git unzip
+php -v
+```
 
-2. **Punta Apache su `krsobjp/`**, l'unica cartella pubblica. Tutto il resto (configurazione, librerie, moduli, log) resta fuori dalla radice del sito:
+`php -v` deve mostrare la versione 8.0 o superiore. Per usare un database IBM i via ODBC serve anche `php-odbc` con il driver ODBC di IBM.
 
-   ```apache
-   DocumentRoot /var/www/k-iwi/krsobjp
-   <Directory /var/www/k-iwi/krsobjp>
-       Options FollowSymLinks
-       AllowOverride All
-       Require all granted
-   </Directory>
-   ```
+### 2. Scarica K-iwi
 
-   Non mettere altro in `krsobjp/` (backup, esportazioni, copie della configurazione): chiunque potrebbe scaricarlo. Con nginx, IIS o il server integrato di PHP i file `.htaccess` di protezione non valgono, quindi lì la DocumentRoot deve essere `krsobjp/`.
+Mettilo **fuori** dalla cartella pubblica di Apache (`/var/www/html`), per esempio in `/var/www/k-iwi`. Scegli la versione dalla pagina [Releases](https://github.com/krisoftk/k-iwi/releases) (per la 2.0, l'ultima `v2.0.0-…`) e usa uno dei due modi:
 
-3. **Dai all'utente del web server i permessi di scrittura** su `config/`, `logs/`, `sessions/` e `backup/`. In sviluppo, se usi il generatore di codice, anche su `krsobjm/`.
+- con git (comodo per aggiornare in seguito):
 
-4. **Prepara un database** in `utf8mb4`, vuoto, e un utente che possa usarlo. Se l'utente può creare database, lo crea l'installer; altrimenti crealo prima:
+  ```sh
+  sudo git clone -b v2.0.0-beta.2 https://github.com/krisoftk/k-iwi.git /var/www/k-iwi
+  ```
 
-   ```sql
-   CREATE DATABASE kiwi CHARACTER SET utf8mb4;
-   ```
+  Il messaggio "detached HEAD" è normale: hai scaricato esattamente quella versione. Per seguire lo sviluppo della 2.0 usa `-b 2.0` al posto del nome della versione.
 
-5. **Apri il sito** (`https://tuoserver/`) con il nome host che avrà definitivamente: finché K-iwi non è installato, ogni pagina porta all'installer. La sua pagina:
-   - controlla il server (versione di PHP, estensioni, cartelle scrivibili) e non va avanti finché manca qualcosa di necessario;
-   - chiede il database (tipo, server, porta, nome, utente, password, e se crearlo), il nome dell'applicazione, la lingua predefinita, se i link usano HTTPS, e l'amministratore (username, nome e cognome, email, password di almeno 8 caratteri).
+- con lo zip: nella pagina della versione scarica **Source code (zip)**, poi
 
-   Prima di scrivere qualcosa prova la connessione, e rifiuta un database che contiene già tabelle di K-iwi (per aggiornare un'installazione c'è `tools/upgrade.php`). Poi crea le tabelle, scrive `config/local.ini` con i valori del modulo e `config/installed.ini` con l'indirizzo del sito. Se qualcosa va storto a metà, toglie le tabelle che ha creato e non resta niente. Alla fine mostra **Installation complete** con il link alla home, che chiede di accedere con l'amministratore appena creato. Da quel momento l'installer risponde 403.
+  ```sh
+  sudo unzip k-iwi-2.0.0-beta.2.zip -d /var/www
+  sudo mv /var/www/k-iwi-2.0.0-beta.2 /var/www/k-iwi
+  ```
+
+### 3. Rendi scrivibili quattro cartelle
+
+Il web server deve poter scrivere in `config/` (impostazioni), `logs/`, `sessions/` e `backup/`:
+
+```sh
+cd /var/www/k-iwi
+sudo chown -R www-data:www-data config logs sessions backup
+sudo chmod -R u+rwX config logs sessions backup
+```
+
+In sviluppo, se usi il generatore di codice, fai lo stesso anche su `krsobjm/`.
+
+### 4. Crea il database e il suo utente
+
+Apri la console di MariaDB con `sudo mariadb` e scrivi (scegli tu la password):
+
+```sql
+CREATE DATABASE kiwi CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER 'kiwi'@'localhost' IDENTIFIED BY 'una-password-robusta';
+GRANT ALL PRIVILEGES ON kiwi.* TO 'kiwi'@'localhost';
+EXIT;
+```
+
+Il database deve essere vuoto. Se l'utente ha il permesso di creare database, puoi saltare il `CREATE DATABASE` e spuntare nell'installer **Create the database if it doesn't exist**.
+
+### 5. Configura Apache
+
+Crea il file `/etc/apache2/sites-available/k-iwi.conf`. La DocumentRoot è `krsobjp/`, l'unica cartella pubblica: configurazione, librerie, moduli e log restano fuori dalla radice del sito.
+
+```apache
+<VirtualHost *:80>
+    ServerName k-iwi.example.com
+    DocumentRoot /var/www/k-iwi/krsobjp
+    <Directory /var/www/k-iwi/krsobjp>
+        Options FollowSymLinks
+        AllowOverride All
+        Require all granted
+    </Directory>
+</VirtualHost>
+```
+
+Al posto di `k-iwi.example.com` metti il nome che il sito avrà davvero. Poi attiva il sito:
+
+```sh
+sudo a2ensite k-iwi
+sudo systemctl reload apache2
+```
+
+Per una prova sulla tua macchina, senza un nome registrato, usa `ServerName localhost` e disattiva il sito predefinito di Apache con `sudo a2dissite 000-default` (prima del reload). Per l'HTTPS, che in produzione serve, il modo più semplice è Let's Encrypt: `sudo apt install certbot python3-certbot-apache` e poi `sudo certbot --apache -d k-iwi.example.com`. Fallo **prima** di aprire l'installer, così l'indirizzo che l'installer registra è già quello in `https://`.
+
+Non mettere altro in `krsobjp/` (backup, esportazioni, copie della configurazione): chiunque potrebbe scaricarlo. Con nginx, IIS o il server integrato di PHP i file `.htaccess` di protezione non valgono, quindi lì la DocumentRoot deve essere `krsobjp/`.
+
+### 6. Apri il sito e completa l'installazione
+
+Apri nel browser l'indirizzo del sito (`https://k-iwi.example.com/`, o `http://localhost/` nella prova locale). Finché K-iwi non è installato, ogni pagina porta all'installer, che è in inglese.
+
+- In cima controlla il server (versione di PHP, estensioni, cartelle scrivibili). Una riga rossa con **(required)** blocca l'installazione: di solito è una cartella del passo 3 non scrivibile, oppure manca `php-mysql` (installalo e ricarica Apache con `sudo systemctl reload apache2`).
+- **Database**: tipo `MySQL / MariaDB`, server `localhost`, porta vuota, nome `kiwi`, utente `kiwi` e la password del passo 4.
+- **Site**: il nome dell'applicazione, la lingua predefinita e se i link usano HTTPS.
+- **Administrator**: username, nome e cognome, email e una password di almeno 8 caratteri (né `admin` né uguale allo username). È l'utente con cui entrerai.
+
+Premi **Install K-iwi**. L'installer prova la connessione prima di scrivere qualcosa e rifiuta un database che contiene già tabelle di K-iwi (per aggiornare un'installazione c'è `tools/upgrade.php`). Poi crea le tabelle, scrive `config/local.ini` con i valori del modulo e `config/installed.ini` con l'indirizzo del sito. Se qualcosa va storto a metà, toglie le tabelle che ha creato e non resta niente: correggi il campo segnalato e riprova.
+
+Alla fine compare **Installation complete** con i link alla home e all'amministrazione (`admin.php`): entra con l'amministratore appena creato. Da quel momento l'installer risponde 403.
 
 Finché l'installer non è stato eseguito, chi apre il sito installa K-iwi e sceglie l'amministratore. Eseguilo appena i file sono sul server, oppure tieni il server irraggiungibile fino a quel momento.
 
 **Dove stanno le impostazioni.** `config/config.ini` contiene i valori predefiniti ed è versionato: non viene mai scritto. `config/local.ini`, scritto dall'installer e da **Sistema > Impostazioni**, contiene i valori di questa installazione, password del database compresa, e non è versionato (`.gitignore`): una chiave di `local.ini` vale sopra la stessa chiave di `config.ini`. Così `git pull` aggiorna i valori predefiniti senza conflitti con le tue impostazioni. Ogni chiave di `config.ini` si può mettere anche in `local.ini`, anche a mano.
 
-**Controlli finali.** Le due pagine `https://tuoserver/` e `https://tuoserver/admin.php` rispondono, `logs/error.txt` non contiene errori nuovi, e `php tools/check_sql.php` termina con codice 0.
+**Controlli finali.** Le due pagine `https://k-iwi.example.com/` e `https://k-iwi.example.com/admin.php` rispondono, `logs/error.txt` non contiene errori nuovi, e `cd /var/www/k-iwi && php tools/check_sql.php` termina senza errori (codice 0).
 
 ## Aggiornare un'installazione esistente
 
