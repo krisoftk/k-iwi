@@ -33,8 +33,10 @@ error_reporting(E_ALL);
 // HTTP
 // URL of the public folder (krsobjp), which is the recommended DocumentRoot:
 // "/install/index.php" -> "/", but it also works if the installation is
-// reachable as "/something/krsobjp/install/index.php".
-define('PUBLIC_PATH', rtrim(str_replace('\\', '/', dirname(dirname($_SERVER['PHP_SELF']))), '/') . '/');
+// reachable as "/something/krsobjp/install/index.php". SCRIPT_NAME and not
+// PHP_SELF: a path after index.php ("/install/index.php/x") would end up in
+// the address written to config/installed.ini.
+define('PUBLIC_PATH', rtrim(str_replace('\\', '/', dirname(dirname($_SERVER['SCRIPT_NAME']))), '/') . '/');
 define('HTTP_SERVER', 'http://' . $_SERVER['HTTP_HOST'] . PUBLIC_PATH);
 define('HTTPS_SERVER', 'https://' . $_SERVER['HTTP_HOST'] . PUBLIC_PATH);
 
