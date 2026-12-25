@@ -56,7 +56,7 @@ Mettilo **fuori** dalla cartella pubblica di Apache (`/var/www/html`), per esemp
   sudo git clone -b v2.0.0-beta.2 https://github.com/krisoftk/k-iwi.git /var/www/k-iwi
   ```
 
-  Il messaggio "detached HEAD" è normale: hai scaricato esattamente quella versione. Per seguire lo sviluppo della 2.0 usa `-b 2.0` al posto del nome della versione.
+  Il messaggio "detached HEAD" (con git in italiano "Sei nello stato 'HEAD scollegato'") è normale: hai scaricato esattamente quella versione. Per seguire lo sviluppo della 2.0 usa `-b 2.0` al posto del nome della versione.
 
 - con lo zip: nella pagina della versione scarica **Source code (zip)**, poi
 
