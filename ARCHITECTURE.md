@@ -21,7 +21,7 @@ Naming: `krsobj` + `p`ublic / `l`ibrary / `m`odules / `d`ocs.
 
 The `.htaccess` deny of the non-public folders is only a safety net (Apache with `AllowOverride AuthConfig`/`All`;
 nginx, IIS and `php -S` ignore it). With the DocumentRoot on the project root everything works at `.../krsobjp/`
-(the URLs come from `config/installed.ini`), but `config/config.ini` is then reachable wherever the `.htaccess` isn't
+(the URLs come from `config/installed.ini`), but `config/local.ini` (database password) is then reachable wherever the `.htaccess` isn't
 read.
 
 ## Entry points
@@ -166,7 +166,7 @@ The standard layout, which the generator also produces:
   `getMetadata()` = krs_fields row). Structure from the table's own connection (`describeTable`, MySQL `DESCRIBE`);
   krs_fields metadata attached by column name; if the DB can't describe it (ODBC, missing table) fields come from
   krs_fields (`ATTRIBUTE` bitmask). Tables, described tables and connections cached per request; the connection
-  equal to config.ini's reuses `$db`. Only plain identifiers are described. Phase 1 of the K-iwi 2 schema/ORM work.
+  equal to the settings' reuses `$db`. Only plain identifiers are described. Phase 1 of the K-iwi 2 schema/ORM work.
 - **Schema metadata (2.0, phase 2)**: nullable columns `krs_fields.REF_TABLE/REF_FIELD/VALIDATION`,
   `krs_tables.IS_READ_ONLY`, `krs_databases.IS_READ_ONLY` (installer + `tools/upgrade.php`; code reads them via
   `SELECT *`, so non-upgraded installs work without them). `FieldSchema::getReference()/getRules()/validate($v)`
@@ -176,7 +176,7 @@ The standard layout, which the generator also produces:
   applied by `applyFrameworkReferences()` only where REF_TABLE is empty. String length via `iconv_strlen` (no mbstring).
 - **Aliases, IS_ACTIVE, type rules (2.0)**: `krs_tables/krs_databases.ALIAS` (nullable) and `IS_ACTIVE` (NOT NULL
   DEFAULT 1; missing column or NULL = active), `krs_types.BASE_VALIDATION`. `findRow()`: name exact, name ci, alias
-  exact, alias ci. `TableSchema::getAlias()/isActive()` (table and its db active; `krs_*` tables and the config.ini
+  exact, alias ci. `TableSchema::getAlias()/isActive()` (table and its db active; `krs_*` tables and the settings'
   db always active). `connection()` returns null for an inactive db; `Orm::table()` throws on an inactive table.
   `databaseId($name)` (alias, then NAME). Setters `setTableOptions()`/`setDatabaseOptions()` (alias/active/read_only,
   alias unique among names and aliases, plain identifier) and `setTypeValidation($type, $rules[, $param])`; they
@@ -259,7 +259,7 @@ The standard layout, which the generator also produces:
   `OrmDialect::upsert()`: MySQL ON DUPLICATE KEY UPDATE (values bound again), db2i MERGE with CAST-typed VALUES.
 - **SQL policy, point 4 (2.0)**: `SqlGuard` (`krsobjl/database/kpdo/SqlGuard.php`), called by `KPDO::prepare/exec/
   query/createTable/createSchema/deleteTable` with the caller's file (`debug_backtrace`, frame above KPDO): a file
-  under `krsobjm/<module>/` follows `sql.policy.<module>` / `sql.policy` of config.ini (legacy | warn, the default: logged once
+  under `krsobjm/<module>/` follows `sql.policy.<module>` / `sql.policy` of the settings (legacy | warn, the default: logged once
   per place and request | strict: `SqlGuardException extends KPDOException`); framework files and the `install` module always
   pass; `admin`, `common`, `standard`, `error` are always strict. Configured in index.php/admin.php/tools/cli.php
   (`SqlGuard::fromConfig()`, `Config::keys()`). Named queries: `Orm::named('module/name', $params)` →

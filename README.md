@@ -132,7 +132,7 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
     ... SELECT) and `OrmTable::upsert()` (insert or change by primary key;
     MERGE on DB2 for i).
   - SQL policy: a module can be kept from writing SQL by hand
-    (`sql.policy.<module> = "strict"` in `config/config.ini`; `warn`, the
+    (`sql.policy.<module> = "strict"` in `config/local.ini`; `warn`, the
     default, logs it, `legacy` allows it silently). Its SQL then goes through the ORM, or through
     named queries written once per database in `krsobjm/<module>/sql/`
     (`$this->orm->named()`). `tools/check_sql.php` lists the SQL written by
@@ -154,7 +154,9 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
   - Settings of the installation in `config/local.ini` (ignored by git),
     read after `config/config.ini` with its keys winning: the installer and
     Admin > Settings write there, `config.ini` only holds the defaults (no
-    database credentials). See [Upgrading](#from-1x-to-20).
+    database credentials). `local.ini`, its copies and the database backups
+    are written without access for the other users of the server. See
+    [Upgrading](#from-1x-to-20).
   - The version is defined once (`krsobjl/system/globals.php`), shown in
     the admin's footer. Dates of registration and last visit as
     `yyyy-mm-dd` (`tools/upgrade.php` converts the old ones).
@@ -173,7 +175,7 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
     2003 and CSV with the same methods and callback as before; `KPdf`
     places text in millimetres over a background image, with the methods
     of the earlier mPDF-based `KPdf`.
-  - `database.sql_mode` in `config.ini` (also in Admin > Settings): the SQL
+  - `database.sql_mode` in the settings (also in Admin > Settings): the SQL
     mode of every MySQL connection, e.g. `NO_ENGINE_SUBSTITUTION` for
     applications written for servers without the strict mode. Empty or
     missing keeps the server's mode.
@@ -381,7 +383,7 @@ the framework running on it would still use the original:
 `--apply` refuses to start.
 
 Each row of `krs_databases` also carries the user and password the framework
-opens those tables with (not the ones of `config.ini`): the report tries
+opens those tables with (not the ones of the settings): the report tries
 them, without printing them, and tells if they can't open the database.
 
 ## Command line
@@ -473,7 +475,7 @@ Over HTTP the scheduler starts each job with a request to this same installation
 sending the key in the `X-API-KEY` header (so it never shows up in the web
 server's access logs). With `setting.use_ssl = "1"` the request goes over
 https and the server certificate is verified; on a server with a self-signed
-certificate add this line to `config/config.ini` (or set it from
+certificate add this line to `config/local.ini` (or set it from
 Admin > System > Settings), otherwise the jobs won't start (the reason is
 written in the error log):
 
@@ -902,7 +904,7 @@ A module can be kept from writing SQL itself: every statement given to a
 KPDO connection (`prepare()`, `exec()`, `query()`, `createTable()`...)
 is checked against the file that gives it. The framework (`krsobjl/`,
 `tools/`, the installer) may; a module (`krsobjm/<module>/`) follows its
-policy in `config/config.ini`:
+policy in the settings (`config/local.ini`):
 
 ```ini
 [sql]
@@ -1014,8 +1016,8 @@ database.sql_mode = "NO_ENGINE_SUBSTITUTION"
 `NO_BACKSLASH_ESCAPES` and `ANSI_QUOTES` are always left out, whatever the
 setting: the escaping of the query parameters depends on it.
 
-The links of the admin's **Help** menu come from the `[help]` section of
-`config/config.ini` (`help.framework`, `help.documentation`, `help.support`,
+The links of the admin's **Help** menu come from the `[help]` keys of the
+settings (`help.framework`, `help.documentation`, `help.support`,
 `help.vendor`, the last one shown with the name in `framework.author`): point
 them to your own documentation or helpdesk, or leave a value empty to hide
 that entry. Only `http://` and `https://` addresses are used.
@@ -1050,8 +1052,8 @@ and `default`.
 ## Languages
 
 Each user picks their own language (**Admin > Users**, "Language"). Users who
-haven't picked one, and anyone not logged in, get `setting.language` from
-`config/config.ini`, which also covers any text missing from the user's
+haven't picked one, and anyone not logged in, get `setting.language` of
+the settings, which also covers any text missing from the user's
 language. The browser's language is never used. Italian and English are
 included.
 
@@ -1123,7 +1125,7 @@ before deploying to production in general):
 - **Failed logins are limited**: after 5 wrong passwords in 15 minutes for the
   same username from the same IP address, that pair can't log in until the
   15 minutes have passed (the table `krs_login_attempts` is created on its own
-  on older installations). Both values can be changed in `config/config.ini`
+  on older installations). Both values can be changed in `config/local.ini`
   or from Admin > System > Settings:
 
   ```ini
@@ -1143,16 +1145,16 @@ before deploying to production in general):
   and the values of identifiers only (selected rows, `*_id`, the module or
   file), never passwords or personal data. Keep `logs/` readable only by
   the web server and the administrators.
-- **Keep `setting.error_display = "0"`** (the default) in `config/config.ini`:
-  PHP errors go to `logs/error.txt` instead of being printed to visitors, with
-  the server's paths. Turn it on only on a development machine.
+- **Keep `setting.error_display = "0"`** (the default): PHP errors go to
+  `logs/error.txt` instead of being printed to visitors, with the server's
+  paths. Turn it on (in `config/local.ini`) only on a development machine.
 - **Serve the admin from a host of its own** (e.g. `admin.example.com`):
   with site and admin on the same host, a script injected in a page of the
   site could use the session of an administrator who opens that page to
   act in the admin. On different hosts the browser keeps them apart. Point
   the new host to the same installation (same DocumentRoot `krsobjp`, with
   its certificate), check that `https://admin.example.com/admin.php` opens,
-  then set it in Admin > System > Settings or in `config/config.ini`:
+  then set it in Admin > System > Settings or in `config/local.ini`:
 
   ```ini
   setting.admin_host = "admin.example.com"
@@ -1161,7 +1163,7 @@ before deploying to production in general):
   From then on the admin answers only on that host (`/admin.php` of the
   site is gone) and the site never answers there; site and admin have
   separate logins. If you lock yourself out (e.g. the new host doesn't
-  work yet), remove that line from `config/config.ini`.
+  work yet), remove that line from `config/local.ini`.
 - **Behind a reverse proxy or load balancer** (nginx, HAProxy, Cloudflare, a
   cloud load balancer...) K-iwi gets plain http from the proxy's address: list
   the proxy in `setting.trusted_proxies` (IPs or networks, comma-separated,
