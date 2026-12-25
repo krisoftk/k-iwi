@@ -54,7 +54,7 @@ class ControllerAdminCommonHeader extends Controller {
 			$this->data['user_group']    = $this->url->link('admin/user/group', $token, 'SSL');
 			$this->data['generator']     = $this->url->link('admin/tool/generator', $token, 'SSL');
 			$this->data['import_tables'] = $this->url->link('admin/tool/import_tables', $token, 'SSL');
-			$this->data['front_end']     = HTTP_PUBLIC;
+			$this->data['front_end']     = $secure ? HTTPS_PUBLIC : HTTP_PUBLIC;
 		}
 
 		$this->data['help_links'] = $this->helpLinks();

@@ -9,7 +9,9 @@ class ControllerStandardMenu extends Controller {
 			$this->load->model('standard/menu');
 			
 			$this->data['logged'] = true;
-			$this->data['menu'] = $this->model_standard_menu->create_menu($this->user, $this->request->post['menu']);
+			// the pages ask for the "standard" menu (footer.tpl)
+			$type = isset($this->request->post['menu']) && is_string($this->request->post['menu']) ? $this->request->post['menu'] : 'standard';
+			$this->data['menu'] = $this->model_standard_menu->create_menu($this->user, $type);
 			
 			$this->model_standard_menu->create_menu_label();
 			$this->data['labels'] = $this->language;
