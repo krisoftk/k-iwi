@@ -187,8 +187,14 @@ class ModelAdminSettingSetting extends Model {
 			return false;
 		}
 
-		if (is_file($this->path()) && !copy($this->path(), $dir . 'local-' . date('Ymd-His') . '-' . bin2hex(random_bytes(2)) . '.ini')) {
-			return false;
+		$copy = $dir . 'local-' . date('Ymd-His') . '-' . bin2hex(random_bytes(2)) . '.ini';
+
+		if (is_file($this->path())) {
+			if (!copy($this->path(), $copy)) {
+				return false;
+			}
+
+			$this->closeToOthers($copy);
 		}
 
 		$backups = $this->backups();
@@ -197,7 +203,21 @@ class ModelAdminSettingSetting extends Model {
 			unlink($dir . $backup['name']);
 		}
 
-		return file_put_contents($this->path(), $text, LOCK_EX) === strlen($text);
+		if (file_put_contents($this->path(), $text, LOCK_EX) !== strlen($text)) {
+			return false;
+		}
+
+		$this->closeToOthers($this->path());
+
+		return true;
+	}
+
+	// local.ini and its copies hold the password of the database: no access
+	// for the other users of the server. Owner, group and ACL stay as they
+	// are (a fixed mode would change the ACL mask and could take writing
+	// away from the web server or the developer).
+	private function closeToOthers($file) {
+		@chmod($file, fileperms($file) & 0770);
 	}
 
 	// most recent first; config-*.ini are the copies of config.ini made

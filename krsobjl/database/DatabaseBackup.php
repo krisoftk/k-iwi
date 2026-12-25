@@ -64,6 +64,13 @@ class DatabaseBackup {
 		return $tables;
 	}
 
+	// A backup holds the data of the tables, password hashes included: no
+	// access for the other users of the server. Owner, group and ACL stay
+	// as they are (a fixed mode would change the ACL mask).
+	private function closeToOthers($path) {
+		@chmod($path, fileperms($path) & 0770);
+	}
+
 	// Writes a backup of the given tables in the backup folder and returns
 	// its name. $kind: backup (made by hand), prerestore (automatic, before
 	// a restore). On failure the partial file is removed and the exception
@@ -76,6 +83,8 @@ class DatabaseBackup {
 		if (!$file) {
 			throw new RuntimeException('Cannot create ' . $name);
 		}
+
+		$this->closeToOthers($path);
 
 		$hash = hash_init('sha256');
 		$write = function ($line) use ($file, $hash) {
@@ -186,6 +195,8 @@ class DatabaseBackup {
 
 			return false;
 		}
+
+		$this->closeToOthers($this->dir() . $name);
 
 		return $name;
 	}

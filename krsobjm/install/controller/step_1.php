@@ -85,7 +85,8 @@ class ControllerInstallStep1 extends Controller {
 		};
 
 		$add('PHP 8.0 or later (this server: ' . PHP_VERSION . ')', version_compare(PHP_VERSION, '8.0.0', '>='), true);
-		$add('PHP extension mysqli, for MySQL / MariaDB', extension_loaded('mysqli'), false);
+		// one of the two is needed: without pdo_odbc, mysqli is required
+		$add('PHP extension mysqli, for MySQL / MariaDB', extension_loaded('mysqli'), !extension_loaded('pdo_odbc'));
 		$add('PHP extension pdo_odbc, only for a database reached through ODBC', extension_loaded('pdo_odbc'), false);
 		$add('PHP extensions zlib and iconv (ZIP, spreadsheets, PDF)', extension_loaded('zlib') && extension_loaded('iconv'), false);
 
@@ -393,7 +394,15 @@ class ControllerInstallStep1 extends Controller {
 			}
 		}
 
-		return file_put_contents(DIR_CONFIG . 'local.ini', $output, LOCK_EX) === strlen($output);
+		if (file_put_contents(DIR_CONFIG . 'local.ini', $output, LOCK_EX) !== strlen($output)) {
+			return false;
+		}
+
+		// it holds the password of the database: no access for the other
+		// users of the server (owner, group and ACL stay as they are)
+		@chmod(DIR_CONFIG . 'local.ini', fileperms(DIR_CONFIG . 'local.ini') & 0770);
+
+		return true;
 	}
 
 	// config/installed.ini (not versioned): the URLs of the public folder,
