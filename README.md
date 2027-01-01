@@ -19,10 +19,10 @@ our projects so far.
 
 This repository holds every version of K-iwi:
 
-- `main`: the stable 1.x releases, one tag each (`v1.0.0` ... `v1.1.1`);
-- `2.0`: K-iwi 2.0, in development, built on 1.x (schema, ORM, tables per
-  tenant, SQL policy; see the [Release log](#release-log)). It will become
-  the future direction of the framework.
+- `main`: K-iwi 2.0, built on 1.x (schema, ORM, tables per tenant, SQL
+  policy; see the [Release log](#release-log)), the direction of the
+  framework; its versions are tagged `v2.0.0-…`;
+- `1.x`: the stable 1.x releases, one tag each (`v1.0.0` ... `v1.1.1`).
 
 1.x isn't going away in the meantime: it's a solid foundation with
 real-world mileage, and it will keep being useful for anyone building on it
@@ -33,6 +33,34 @@ today.
 K-iwi is free software distributed under the GNU GPL 3.0: see
 [license.txt](license.txt). The third-party components bundled with it and
 their licenses are listed in [NOTICE.txt](NOTICE.txt).
+
+### Disclaimer of warranty
+
+K-iwi is provided "as is", without warranty of any kind, express or
+implied, including, without limitation, the implied warranties of
+merchantability and fitness for a particular purpose, as set out in
+sections 15 and 16 of the GNU GPL 3.0. The entire risk as to the quality
+and performance of the software is with the user.
+
+In particular, the following have been developed but not tested for use in
+production:
+
+- PHP 8.0 and 8.1 (K-iwi 2.0 is developed and tested on PHP 8.4);
+- MySQL 8 (tested on MariaDB 11.8);
+- web servers other than Apache 2.4 (nginx, IIS), and HTTPS ended on a
+  proxy or a load balancer in front of the server;
+- Db2 for i and the ODBC driver, installer included (the SQL the ORM writes
+  for Db2 has only been tested on an emulation, not on a real IBM i);
+- the installer's option that creates the database.
+
+Whoever uses these features, or any other part of K-iwi, in production
+does so at their own risk, and is responsible for testing them in their
+own environment beforehand and for keeping backups of their data. To the
+extent permitted by applicable law, in no event shall Krisoft s.r.l. or
+the contributors be liable for any damages, whether direct, indirect,
+incidental or consequential, including loss or corruption of data or loss
+of business, arising out of the use of or the inability to use K-iwi,
+even if advised of the possibility of such damages.
 
 ## Requirements
 
@@ -231,7 +259,7 @@ the manual: [Installing from scratch](krsobjd/en_MANUAL.md#installing-from-scrat
    **Source code (zip)** of a version on the
    [Releases](https://github.com/krisoftk/k-iwi/releases) page, or
    `git clone -b <version> https://github.com/krisoftk/k-iwi.git` (e.g.
-   `-b v2.0.0-beta.2`; `-b 2.0` follows the development of 2.0). Then
+   `-b v2.0.0-beta.2`; without `-b` you get `main`, the development of 2.0). Then
    point the web server's DocumentRoot to the `krsobjp` folder (the only
    public one). Everything else —
    configuration, libraries, modules, logs, sessions — stays outside the web
@@ -314,7 +342,7 @@ In this order (an installation made with git):
 2. Move into `config/local.ini` the values you changed in `config/config.ini`
    (at least `[database]`: user, password, name), then restore the shipped
    file: `git checkout config/config.ini`.
-3. `git fetch origin` and `git checkout v2.0.0-…` (or `2.0`). From a zip,
+3. `git fetch origin` and `git checkout v2.0.0-…` (or `main`). From a zip,
    unpack 2.0 in a new folder and copy `config/local.ini`, the old
    `krsobjp/globals.php` and `krsobjp/admin/globals.php`, and your modules.
 4. `php tools/upgrade.php --database=<name>` (report), then with `--apply`,

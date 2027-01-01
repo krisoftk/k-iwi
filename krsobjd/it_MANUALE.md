@@ -4,7 +4,7 @@ Aggiornato al 25 dicembre 2026 · [English version](en_MANUAL.md)
 
 ## Cos'è K-iwi 2.0
 
-K-iwi è un framework PHP MVC per applicazioni gestionali, rilasciato da Krisoft con licenza GNU GPL 3.0. La 2.0 è il ramo `2.0` del repository `krisoftk/k-iwi`, ancora in sviluppo: contiene tutto quello che c'è nella 1.x (1.0.0, 1.0.1, 1.1.0, 1.1.1) più lo schema delle tabelle, l'ORM, le tabelle per azienda e la policy sull'SQL scritto a mano.
+K-iwi è un framework PHP MVC per applicazioni gestionali, rilasciato da Krisoft con licenza GNU GPL 3.0. La 2.0 è il ramo `main` del repository `krisoftk/k-iwi` (la 1.x è sul ramo `1.x`): contiene tutto quello che c'è nella 1.x (1.0.0, 1.0.1, 1.1.0, 1.1.1) più lo schema delle tabelle, l'ORM, le tabelle per azienda e la policy sull'SQL scritto a mano.
 
 Questa guida spiega in parole semplici come installarla da zero e come usare le funzioni. Il riferimento completo, in inglese, resta il [`README.md`](../README.md) nella radice del progetto; [`ARCHITECTURE.md`](../ARCHITECTURE.md) è la mappa del codice.
 
@@ -56,7 +56,7 @@ Mettilo **fuori** dalla cartella pubblica di Apache (`/var/www/html`), per esemp
   sudo git clone -b v2.0.0-beta.2 https://github.com/krisoftk/k-iwi.git /var/www/k-iwi
   ```
 
-  Il messaggio "detached HEAD" (con git in italiano "Sei nello stato 'HEAD scollegato'") è normale: hai scaricato esattamente quella versione. Per seguire lo sviluppo della 2.0 usa `-b 2.0` al posto del nome della versione.
+  Il messaggio "detached HEAD" (con git in italiano "Sei nello stato 'HEAD scollegato'") è normale: hai scaricato esattamente quella versione. Per seguire lo sviluppo della 2.0 togli `-b` e il nome della versione (scarichi `main`).
 
 - con lo zip: nella pagina della versione scarica **Source code (zip)**, poi
 
@@ -151,7 +151,7 @@ Lancialo come l'utente del web server (`sudo -u www-data php tools/upgrade.php �
 
 1. Fai un backup del database e della cartella.
 2. Sposta in `config/local.ini` i valori che hai cambiato in `config/config.ini` (almeno la sezione `[database]` con utente, password e nome; anche `framework.title_page` se lo usi), poi riporta `config.ini` com'era: `sudo git checkout config/config.ini`. Il `config.ini` della 2.0 non ha le credenziali del database.
-3. Scarica la 2.0: `sudo git fetch origin` e poi `sudo git checkout v2.0.0-…` (la versione dalla pagina Releases; `2.0` per seguire lo sviluppo). Se hai installato con lo zip, scompatta quello della 2.0 in una cartella nuova e copia `config/local.ini`, `config/installed.ini` o i vecchi `krsobjp/globals.php` e `krsobjp/admin/globals.php`, e i tuoi moduli.
+3. Scarica la 2.0: `sudo git fetch origin` e poi `sudo git checkout v2.0.0-…` (la versione dalla pagina Releases; `main` per seguire lo sviluppo). Se hai installato con lo zip, scompatta quello della 2.0 in una cartella nuova e copia `config/local.ini`, `config/installed.ini` o i vecchi `krsobjp/globals.php` e `krsobjp/admin/globals.php`, e i tuoi moduli.
 4. `sudo -u www-data php tools/upgrade.php --database=<nome>` per il rapporto, poi lo stesso con `--apply`.
 5. Cancella i due vecchi `globals.php` e, se Apache proteggeva `/admin/`, sposta la regola su `admin.php`.
 
@@ -562,6 +562,20 @@ DELETE FROM krs_users_ip_rules WHERE USER_ID = (SELECT ID FROM krs_users WHERE U
 - il generatore non scrive moduli per tabelle per azienda;
 - il controllo a runtime vede solo KPDO: connessioni aperte con `mysqli`, `PDO` o `odbc_*` le trova solo `tools/check_sql.php`;
 - con la policy `warn` il log riceve una riga per punto a ogni richiesta, quindi un modulo con molto SQL scritto a mano lo fa crescere in fretta.
+
+## Esclusione di garanzia
+
+K-iwi è fornito "così com'è", senza garanzie di alcun tipo, esplicite o implicite, comprese, a titolo esemplificativo, le garanzie implicite di commerciabilità e di idoneità a uno scopo particolare, come previsto dalle sezioni 15 e 16 della GNU GPL 3.0 (il testo inglese della licenza, in `license.txt`, è quello che fa fede). L'intero rischio relativo alla qualità e al funzionamento del software è a carico dell'utente.
+
+In particolare, le seguenti funzioni sono state sviluppate ma non collaudate per l'uso in produzione:
+
+- PHP 8.0 e 8.1 (la 2.0 è sviluppata e provata su PHP 8.4);
+- MySQL 8 (provato su MariaDB 11.8);
+- server web diversi da Apache 2.4 (nginx, IIS) e HTTPS terminato su un proxy o un bilanciatore davanti al server;
+- Db2 for i e il driver ODBC, installer compreso (l'SQL che l'ORM scrive per Db2 è stato provato solo su un'emulazione, non su un IBM i reale);
+- l'opzione dell'installer che crea il database.
+
+Chi utilizza queste funzioni, o qualsiasi altra parte di K-iwi, in produzione lo fa a proprio rischio, ed è tenuto a collaudarle prima nel proprio ambiente e a conservare copie di backup dei propri dati. Nei limiti consentiti dalla legge applicabile, Krisoft s.r.l. e i contributori non saranno in alcun caso responsabili di danni diretti, indiretti, incidentali o consequenziali, compresi la perdita o il danneggiamento di dati e il mancato guadagno, derivanti dall'uso o dall'impossibilità di usare K-iwi, anche se avvisati della possibilità di tali danni.
 
 ## Marchi
 

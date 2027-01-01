@@ -4,7 +4,7 @@ Updated on 25 December 2026 · [Versione italiana](it_MANUALE.md)
 
 ## What K-iwi 2.0 is
 
-K-iwi is a PHP MVC framework for business applications, released by Krisoft under the GNU GPL 3.0. 2.0 is the `2.0` branch of the `krisoftk/k-iwi` repository, still in development: it holds everything in 1.x (1.0.0, 1.0.1, 1.1.0, 1.1.1) plus the table schema, the ORM, tables per tenant and the policy on SQL written by hand.
+K-iwi is a PHP MVC framework for business applications, released by Krisoft under the GNU GPL 3.0. 2.0 is the `main` branch of the `krisoftk/k-iwi` repository (1.x is on the `1.x` branch): it holds everything in 1.x (1.0.0, 1.0.1, 1.1.0, 1.1.1) plus the table schema, the ORM, tables per tenant and the policy on SQL written by hand.
 
 This guide explains in plain words how to install it from scratch and how to use its features. The full reference stays the [`README.md`](../README.md) in the project root; [`ARCHITECTURE.md`](../ARCHITECTURE.md) is the map of the code.
 
@@ -56,7 +56,7 @@ Put it **outside** Apache's public folder (`/var/www/html`), for instance in `/v
   sudo git clone -b v2.0.0-beta.2 https://github.com/krisoftk/k-iwi.git /var/www/k-iwi
   ```
 
-  The "detached HEAD" message is normal: you have downloaded exactly that version. To follow the development of 2.0 use `-b 2.0` instead of the version's name.
+  The "detached HEAD" message is normal: you have downloaded exactly that version. To follow the development of 2.0 leave out `-b` and the version's name (you get `main`).
 
 - with the zip: on the version's page download **Source code (zip)**, then
 
@@ -151,7 +151,7 @@ Run it as the web server's user (`sudo -u www-data php tools/upgrade.php …`), 
 
 1. Back up the database and the folder.
 2. Move into `config/local.ini` the values you changed in `config/config.ini` (at least the `[database]` section with user, password and name; `framework.title_page` too if you use it), then put `config.ini` back as shipped: `sudo git checkout config/config.ini`. The `config.ini` of 2.0 has no database credentials.
-3. Get 2.0: `sudo git fetch origin` and then `sudo git checkout v2.0.0-…` (the version from the Releases page; `2.0` to follow development). If you installed from the zip, unpack the 2.0 one in a new folder and copy `config/local.ini`, `config/installed.ini` or the old `krsobjp/globals.php` and `krsobjp/admin/globals.php`, and your modules.
+3. Get 2.0: `sudo git fetch origin` and then `sudo git checkout v2.0.0-…` (the version from the Releases page; `main` to follow development). If you installed from the zip, unpack the 2.0 one in a new folder and copy `config/local.ini`, `config/installed.ini` or the old `krsobjp/globals.php` and `krsobjp/admin/globals.php`, and your modules.
 4. `sudo -u www-data php tools/upgrade.php --database=<name>` for the report, then the same with `--apply`.
 5. Delete the two old `globals.php` and, if Apache protected `/admin/`, move that rule to `admin.php`.
 
@@ -562,6 +562,20 @@ DELETE FROM krs_users_ip_rules WHERE USER_ID = (SELECT ID FROM krs_users WHERE U
 - the generator doesn't write modules for tables per tenant;
 - the check at run time sees only KPDO: connections opened with `mysqli`, `PDO` or `odbc_*` are found only by `tools/check_sql.php`;
 - with the `warn` policy the log gets one line per place on every request, so a module with a lot of SQL written by hand makes it grow fast.
+
+## Disclaimer of warranty
+
+K-iwi is provided "as is", without warranty of any kind, express or implied, including, without limitation, the implied warranties of merchantability and fitness for a particular purpose, as set out in sections 15 and 16 of the GNU GPL 3.0. The entire risk as to the quality and performance of the software is with the user.
+
+In particular, the following have been developed but not tested for use in production:
+
+- PHP 8.0 and 8.1 (2.0 is developed and tested on PHP 8.4);
+- MySQL 8 (tested on MariaDB 11.8);
+- web servers other than Apache 2.4 (nginx, IIS), and HTTPS ended on a proxy or a load balancer in front of the server;
+- Db2 for i and the ODBC driver, installer included (the SQL the ORM writes for Db2 has only been tested on an emulation, not on a real IBM i);
+- the installer's option that creates the database.
+
+Whoever uses these features, or any other part of K-iwi, in production does so at their own risk, and is responsible for testing them in their own environment beforehand and for keeping backups of their data. To the extent permitted by applicable law, in no event shall Krisoft s.r.l. or the contributors be liable for any damages, whether direct, indirect, incidental or consequential, including loss or corruption of data or loss of business, arising out of the use of or the inability to use K-iwi, even if advised of the possibility of such damages.
 
 ## Trademarks
 
