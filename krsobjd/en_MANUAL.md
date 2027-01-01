@@ -1,6 +1,6 @@
 # K-iwi 2.0: installation and manual
 
-Updated on 25 December 2026 · [Versione italiana](it_MANUALE.md)
+Updated on 1 January 2027 · [Versione italiana](it_MANUALE.md)
 
 ## What K-iwi 2.0 is
 
@@ -53,7 +53,7 @@ Put it **outside** Apache's public folder (`/var/www/html`), for instance in `/v
 - with git (handy for updating later):
 
   ```sh
-  sudo git clone -b v2.0.0-beta.2 https://github.com/krisoftk/k-iwi.git /var/www/k-iwi
+  sudo git clone -b v2.0.0-rc.1 https://github.com/krisoftk/k-iwi.git /var/www/k-iwi
   ```
 
   The "detached HEAD" message is normal: you have downloaded exactly that version. To follow the development of 2.0 leave out `-b` and the version's name (you get `main`).
@@ -61,8 +61,8 @@ Put it **outside** Apache's public folder (`/var/www/html`), for instance in `/v
 - with the zip: on the version's page download **Source code (zip)**, then
 
   ```sh
-  sudo unzip k-iwi-2.0.0-beta.2.zip -d /var/www
-  sudo mv /var/www/k-iwi-2.0.0-beta.2 /var/www/k-iwi
+  sudo unzip k-iwi-2.0.0-rc.1.zip -d /var/www
+  sudo mv /var/www/k-iwi-2.0.0-rc.1 /var/www/k-iwi
   ```
 
 ### 3. Make four folders writable

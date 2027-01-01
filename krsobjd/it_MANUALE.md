@@ -1,6 +1,6 @@
 # K-iwi 2.0: installazione e manuale
 
-Aggiornato al 25 dicembre 2026 · [English version](en_MANUAL.md)
+Aggiornato al 1° gennaio 2027 · [English version](en_MANUAL.md)
 
 ## Cos'è K-iwi 2.0
 
@@ -53,7 +53,7 @@ Mettilo **fuori** dalla cartella pubblica di Apache (`/var/www/html`), per esemp
 - con git (comodo per aggiornare in seguito):
 
   ```sh
-  sudo git clone -b v2.0.0-beta.2 https://github.com/krisoftk/k-iwi.git /var/www/k-iwi
+  sudo git clone -b v2.0.0-rc.1 https://github.com/krisoftk/k-iwi.git /var/www/k-iwi
   ```
 
   Il messaggio "detached HEAD" (con git in italiano "Sei nello stato 'HEAD scollegato'") è normale: hai scaricato esattamente quella versione. Per seguire lo sviluppo della 2.0 togli `-b` e il nome della versione (scarichi `main`).
@@ -61,8 +61,8 @@ Mettilo **fuori** dalla cartella pubblica di Apache (`/var/www/html`), per esemp
 - con lo zip: nella pagina della versione scarica **Source code (zip)**, poi
 
   ```sh
-  sudo unzip k-iwi-2.0.0-beta.2.zip -d /var/www
-  sudo mv /var/www/k-iwi-2.0.0-beta.2 /var/www/k-iwi
+  sudo unzip k-iwi-2.0.0-rc.1.zip -d /var/www
+  sudo mv /var/www/k-iwi-2.0.0-rc.1 /var/www/k-iwi
   ```
 
 ### 3. Rendi scrivibili quattro cartelle

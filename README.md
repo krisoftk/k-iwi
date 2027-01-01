@@ -76,7 +76,7 @@ even if advised of the possibility of such damages.
 
 ## Release log
 
-- **2.0** (in development) — features from the K-iwi 2 line.
+- **2.0** (release candidate 2.0.0-rc.1, 2027-01-01) — features from the K-iwi 2 line.
   - One `krsobjl/system/globals.php` for every entry point, nothing written
     by the installer but `config/installed.ini` with the address of the
     installation; paths from where the files are. The URLs never come from
@@ -193,6 +193,15 @@ even if advised of the possibility of such damages.
   - The version is defined once (`krsobjl/system/globals.php`), shown in
     the admin's footer. Dates of registration and last visit as
     `yyyy-mm-dd` (`tools/upgrade.php` converts the old ones).
+  - The installer requires a database driver (`mysqli` or `pdo_odbc`) and
+    takes the address of the site from the script, not from the path after
+    it.
+  - PHP deprecations are written to the log as "PHP Deprecated" (they were
+    "PHP Unknown").
+  - Guides: installation from scratch on Debian/Ubuntu and the upgrade from
+    1.x step by step, in `krsobjd/` (English and Italian); a disclaimer of
+    warranty lists what hasn't been tested for production (see
+    [Disclaimer of warranty](#disclaimer-of-warranty)).
 - **1.1.1** (2026-12-07) — fixes.
   - MySQL: after `commit()` or `rollBack()` the connection goes back to
     autocommit. Before, the writes made after a transaction were left
@@ -259,7 +268,7 @@ the manual: [Installing from scratch](krsobjd/en_MANUAL.md#installing-from-scrat
    **Source code (zip)** of a version on the
    [Releases](https://github.com/krisoftk/k-iwi/releases) page, or
    `git clone -b <version> https://github.com/krisoftk/k-iwi.git` (e.g.
-   `-b v2.0.0-beta.2`; without `-b` you get `main`, the development of 2.0). Then
+   `-b v2.0.0-rc.1`; without `-b` you get `main`, the development of 2.0). Then
    point the web server's DocumentRoot to the `krsobjp` folder (the only
    public one). Everything else —
    configuration, libraries, modules, logs, sessions — stays outside the web
