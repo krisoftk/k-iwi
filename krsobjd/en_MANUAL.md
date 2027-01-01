@@ -166,6 +166,8 @@ Until you run it, the framework works without those columns.
 
 The admin now lives at `admin.php`: the old `admin/` address sends there. If Apache protected the `/admin/` folder with a password or allowed IPs, move the rule to `admin.php`.
 
+The modules written for 1.x run unchanged. Their SQL written by hand is allowed and written to `logs/error.txt` once per place and request (the default policy `warn`, see [SQL written by hand](#sql-written-by-hand-policy-and-named-queries)); `sql.policy.<module> = "legacy"` in `config/local.ini` keeps it out of the log until the module is moved to the ORM.
+
 **From before 1.0** (0.6 and the versions with the same `krs_` tables), the same command adds the columns, keys and tables of 1.0 and converts the `krs_` tables to `utf8mb4`; with `--all-tables` it converts the modules' tables too. The IDs of users, groups, programs and menus don't change, and the old passwords become bcrypt at the first login. The report lists controllers without a program, programs without a controller, users without a group and incomplete permissions. `--sync-programs=<module>` registers the programs that the module's installer lists and the database lacks.
 
 ## The admin

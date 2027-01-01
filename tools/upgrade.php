@@ -861,7 +861,7 @@ foreach ($modules as $module) {
 
 	if ($missing) {
 		sort($missing);
-		warn("module {$modulePaths[$module['ID']]}: " . count($missing) . " controller(s) without a program, the 1.0 refuses them: " . implode(', ', $missing) . " (register them, from the installer of the module or in Admin > Programs, and give them to the groups)");
+		warn("module {$modulePaths[$module['ID']]}: " . count($missing) . " controller(s) without a program, K-iwi (since 1.0) refuses them: " . implode(', ', $missing) . " (register them, from the installer of the module or in Admin > Programs, and give them to the groups)");
 	} else {
 		ok("module {$modulePaths[$module['ID']]}: every controller has a program");
 	}

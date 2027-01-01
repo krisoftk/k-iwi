@@ -361,6 +361,11 @@ The details:
   then on its rules are applied (the report says how many users are limited
   to some addresses). Unlike K-iwi 2, a user without rules isn't refused:
   they work from any address.
+- The modules written for 1.x run unchanged. Their SQL written by hand is
+  allowed and written to `logs/error.txt` once per place and request (the
+  default policy `warn`, see [SQL written by hand](#sql-written-by-hand-policy-and-named-queries));
+  `sql.policy.<module> = "legacy"` in `config/local.ini` keeps it out of the
+  log until the module is moved to the ORM.
 
 ### From before 1.0
 
