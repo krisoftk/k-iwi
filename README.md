@@ -533,4 +533,11 @@ before deploying to production in general):
   `kajax.js` has to add the field itself, with the value of
   `csrf_token($this->session)`. Calls made with an API key don't need it.
 
+## Trademarks
+
+MySQL is a trademark of Oracle Corporation; MariaDB is a trademark of
+MariaDB plc. Other names are trademarks of their respective owners. They
+are used here only to say which products K-iwi works with: K-iwi is not
+affiliated with, sponsored or endorsed by them.
+
 Enjoy!
