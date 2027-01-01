@@ -306,6 +306,22 @@ key of `config.ini` can go in `local.ini` too, also by hand.
 
 ### From 1.x to 2.0
 
+In this order (an installation made with git):
+
+1. Back up the database and the folder.
+2. Move into `config/local.ini` the values you changed in `config/config.ini`
+   (at least `[database]`: user, password, name), then restore the shipped
+   file: `git checkout config/config.ini`.
+3. `git fetch origin` and `git checkout v2.0.0-…` (or `2.0`). From a zip,
+   unpack 2.0 in a new folder and copy `config/local.ini`, the old
+   `krsobjp/globals.php` and `krsobjp/admin/globals.php`, and your modules.
+4. `php tools/upgrade.php --database=<name>` (report), then with `--apply`,
+   as the web server's user.
+5. Delete the two old `globals.php`; move any Apache rule on `/admin/` to
+   `admin.php`.
+
+The details:
+
 - The admin's address is `admin.php` (e.g. `https://yourserver/admin.php`).
   The old `admin/` address still works: it sends to `admin.php`. **If the
   web server protects the admin by its folder** (a password or the allowed IPs

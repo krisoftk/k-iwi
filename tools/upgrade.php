@@ -88,6 +88,7 @@ $db = new KPDO($config->get('database.driver'), $config->get('database.host'), $
 
 $warnings = 0;
 $errors = 0;
+$changes = 0;
 
 function section($title) {
 	echo "\n== $title\n";
@@ -113,8 +114,9 @@ function fail($message) {
 
 // what --apply does, or has just done
 function change($message) {
-	global $apply;
+	global $apply, $changes;
 
+	$changes++;
 	echo ($apply ? "  done  " : "  todo  ") . $message . "\n";
 }
 
@@ -163,7 +165,7 @@ function count_rows($db, $table, $where = '1') {
 	return (int) value($db, "SELECT COUNT(*) FROM " . q($table) . " WHERE $where");
 }
 
-echo "K-iwi upgrade to 1.0 - database $schema - " . ($apply ? "APPLY" : "report only, nothing is written") . "\n";
+echo "K-iwi upgrade to " . VERSION . " - database $schema - " . ($apply ? "APPLY" : "report only, nothing is written") . "\n";
 
 foreach (array('krs_users', 'krs_usergroups', 'krs_modules', 'krs_progs', 'krs_tables', 'krs_databases', 'krs_fields', 'krs_types') as $table) {
 	if (!table_exists($db, $table)) {
@@ -869,7 +871,7 @@ foreach ($modules as $module) {
 echo "\n" . ($apply ? "Upgrade finished" : "Report finished, nothing was written") . ": $errors error(s), $warnings warning(s).\n";
 
 if (!$apply) {
-	echo "Run again with --apply to make the changes marked todo.\n";
+	echo $changes ? "Run again with --apply to make the changes marked todo.\n" : "Nothing to change: the database is up to date.\n";
 }
 
 exit($errors ? 2 : 0);

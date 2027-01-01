@@ -145,9 +145,17 @@ php tools/upgrade.php --database=<nome>            # solo rapporto
 php tools/upgrade.php --database=<nome> --apply    # rapporto e aggiornamento
 ```
 
-Lancialo come l'utente del web server (`sudo -u www-data php tools/upgrade.php …`), che è quello che può leggere `config/local.ini`. Provalo prima su una copia e fai un backup prima di lanciarlo sul database vero. Su una copia serve `--repoint=<originale>`, altrimenti le righe di `krs_databases` puntano ancora all'originale e `--apply` si rifiuta di partire.
+Lancialo come l'utente del web server (`sudo -u www-data php tools/upgrade.php …`), che è quello che può leggere `config/local.ini`. Provalo prima su una copia e fai un backup prima di lanciarlo sul database vero. Su una copia serve `--repoint=<originale>`, altrimenti le righe di `krs_databases` puntano ancora all'originale e `--apply` si rifiuta di partire. Per lo stesso motivo non aprire il sito sulla copia prima di `--repoint`: utenti, sessioni e tentativi di login verrebbero letti e scritti nel database originale.
 
-**Da 1.x a 2.0**, `upgrade.php`:
+**Da 1.x a 2.0, in ordine** (esempio in `/var/www/k-iwi`, installato con git):
+
+1. Fai un backup del database e della cartella.
+2. Sposta in `config/local.ini` i valori che hai cambiato in `config/config.ini` (almeno la sezione `[database]` con utente, password e nome; anche `framework.title_page` se lo usi), poi riporta `config.ini` com'era: `sudo git checkout config/config.ini`. Il `config.ini` della 2.0 non ha le credenziali del database.
+3. Scarica la 2.0: `sudo git fetch origin` e poi `sudo git checkout v2.0.0-…` (la versione dalla pagina Releases; `2.0` per seguire lo sviluppo). Se hai installato con lo zip, scompatta quello della 2.0 in una cartella nuova e copia `config/local.ini`, `config/installed.ini` o i vecchi `krsobjp/globals.php` e `krsobjp/admin/globals.php`, e i tuoi moduli.
+4. `sudo -u www-data php tools/upgrade.php --database=<nome>` per il rapporto, poi lo stesso con `--apply`.
+5. Cancella i due vecchi `globals.php` e, se Apache proteggeva `/admin/`, sposta la regola su `admin.php`.
+
+In dettaglio, `upgrade.php`:
 
 - scrive `config/installed.ini` dal vecchio `krsobjp/globals.php`; poi i due vecchi `globals.php` si possono cancellare;
 - allunga `krs_databases.PASSWORD` a 255 caratteri;
