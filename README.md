@@ -14,11 +14,12 @@ our projects so far.
 
 This repository holds every version of K-iwi:
 
-- `main` (this branch): the stable 1.x releases, one tag each (`v1.0.0` ...
-  `v1.1.1`);
-- `2.0`: K-iwi 2.0, in development, built on 1.x (schema, ORM, tables per
-  tenant, SQL policy), with its own installation guide and manual in
-  `krsobjd/`. It will become the future direction of the framework.
+- `1.x` (this branch): the stable 1.x releases, one tag each (`v1.0.0` ...
+  `v1.1.1`); install one with `git clone -b v1.1.1 ...` or from its
+  Source code (zip) on the Releases page;
+- `main`: K-iwi 2.0, built on 1.x (schema, ORM, tables per tenant, SQL
+  policy), with its own installation guide and manual in `krsobjd/`. It's
+  the direction of the framework.
 
 1.x isn't going away in the meantime: it's a solid foundation with
 real-world mileage, and it will keep being useful for anyone building on it
