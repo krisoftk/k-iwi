@@ -188,7 +188,7 @@ The standard layout, which the generator also produces:
   `insert` (returns key: auto-inc id / given PK / array for composite / null), `update($key,$row)` and `delete($key)`
   (rowCount), `parent($row,$col)` via REF_TABLE. Rows = assoc arrays. `$where`: `'COL [op]' => value` (ops whitelist;
   null → IS [NOT] NULL; array → IN; empty IN → 1=0); identifiers validated against the schema and quoted by the
-  connection's `OrmDialect` (MySQL backticks, DB2 double quotes; `KPDO::quoteIdentifier()` remains in the drivers);
+  connection's `OrmDialect` (MySQL backticks, Db2 double quotes; `KPDO::quoteIdentifier()` remains in the drivers);
   values bound (numeric columns as numbers, everything else as escaped strings, null inlined as NULL); non-numeric
   value `=` numeric column → no match. Writes validated (`OrmValidationException::getErrors()`, `getMessages($language)`,
   `getRow()` for `insertMany`) and refused on read-only tables (`OrmException`). No permission checks.
@@ -213,7 +213,7 @@ The standard layout, which the generator also produces:
   order/limit). Update/delete qualify columns with the table name (no alias in UPDATE/DELETE).
   `OrmDialect::get('mysql'|'db2i')`: `quote`, `call` (function translation), `arithmetic`, `likeEscape`, `select($parts,
   $limit, $offset)` → sql + hidden output columns, `lastInsertId`, `fetched` (db2i rtrims CHAR). MySQL: `LIMIT o, n`,
-  `CHAR_LENGTH`, `CURRENT_DATE`. DB2 for i (7.1+): `FETCH FIRST n ROWS ONLY`; with offset `SELECT * FROM (SELECT K.*,
+  `CHAR_LENGTH`, `CURRENT_DATE`. Db2 for i (7.1+): `FETCH FIRST n ROWS ONLY`; with offset `SELECT * FROM (SELECT K.*,
   ROW_NUMBER() OVER (ORDER BY K.<output cols>) AS KIWI_RN FROM (<query>) AS K) AS P WHERE KIWI_RN > o AND <= o+n` (order
   on unselected expressions → hidden `KIWI_O<n>` columns, stripped from rows); `||`, `CURRENT DATE`, `ROUND(x, 0)`,
   `CHARACTER_LENGTH(RTRIM(char))`, AVG/integer division cast to DECIMAL(31, 4), `IDENTITY_VAL_LOCAL()`. Dialect of a

@@ -20,7 +20,7 @@ This guide explains in plain words how to install it from scratch and how to use
 
 ## Requirements
 
-You need a server with Apache 2.4, PHP 8.0 or later and a MySQL/MariaDB database, or DB2 for IBM i reached through ODBC.
+You need a server with Apache 2.4, PHP 8.0 or later and a MySQL/MariaDB database, or Db2 for i reached through ODBC.
 
 | Component | Requirement | Notes |
 | --- | --- | --- |
@@ -28,7 +28,7 @@ You need a server with Apache 2.4, PHP 8.0 or later and a MySQL/MariaDB database
 | PHP | 8.0 or later | Developed and tested on PHP 8.4 |
 | PHP extensions | `mysqli` for MySQL/MariaDB, `pdo_odbc` for ODBC; `zlib` and `iconv` | `zlib` and `iconv` are needed for ZIP, spreadsheets, PDF and compression |
 | Database | MySQL or MariaDB (tested on MariaDB 11.8) | Charset `utf8mb4` |
-| Other database | DB2 for IBM i 7.1 or later through ODBC | The ORM writes DB2's SQL; so far it has been tested on an emulation, not on a real IBM i |
+| Other database | Db2 for i (IBM i 7.1 or later) through ODBC | The ORM writes Db2's SQL; so far it has been tested on an emulation, not on a real IBM i |
 
 The scheduler run from the command line needs PHP's `exec()` enabled (`popen()` on Windows).
 
@@ -183,7 +183,7 @@ The admin (`admin.php`) manages who gets in and what they see: users, groups wit
 | System > Themes | Activates the site's or the admin's theme and shows the missing files |
 | System > Languages | Adds and edits languages; the texts travel as a single JSON file to download, translate and upload |
 | Tools > Generator | Writes a CRUD module for a registered table |
-| Tools > Import Tables | Registers connections to other databases (with their dialect: MySQL or DB2 for i) and their tables |
+| Tools > Import Tables | Registers connections to other databases (with their dialect: MySQL or Db2 for i) and their tables |
 | Tools > Backup / Restore | Saves and restores the tables of the framework's database |
 | Tools > Error Log | Shows `logs/error.txt` |
 
@@ -241,7 +241,7 @@ A controller with no program registered at all is refused, except for its `'logi
 
 `$this->schema` describes every table registered in `krs_tables`, with the structure read from the database the table really lives on; the ORM works only on registered tables.
 
-**Registering a table.** The framework's tables and those created by installers are already registered. The others are registered from **Tools > Import Tables**, which also adds the connection (`krs_databases`) when the table is on another database. Each connection has a dialect: `mysql` for MySQL/MariaDB, `db2i` for DB2 for IBM i.
+**Registering a table.** The framework's tables and those created by installers are already registered. The others are registered from **Tools > Import Tables**, which also adds the connection (`krs_databases`) when the table is on another database. Each connection has a dialect: `mysql` for MySQL/MariaDB, `db2i` for Db2 for i.
 
 ```php
 $t = $this->schema->table('orders');          // null if not registered
@@ -268,7 +268,7 @@ The rules are `required`, `email`, `url`, `integer`, `numeric`, `date`, `datetim
 
 ## The ORM: reading and writing rows
 
-`$this->orm` reads and writes the rows of the registered tables without writing SQL, and produces the right SQL for MySQL/MariaDB or for DB2 for i: the same model works on both. Rows are plain arrays, column => value.
+`$this->orm` reads and writes the rows of the registered tables without writing SQL, and produces the right SQL for MySQL/MariaDB or for Db2 for i: the same model works on both. Rows are plain arrays, column => value.
 
 **One table, by key or by condition:**
 
@@ -338,7 +338,7 @@ $this->orm->transaction('orders', function ($orm) use ($order, $lines) {
 - every row is validated before `insert()` and `update()`, and read-only tables can't be written;
 - the ORM doesn't check permissions: the controller does;
 - all the tables of a query must be on the same server;
-- what is selected is either in `groupBy()` or an aggregate, as DB2 requires.
+- what is selected is either in `groupBy()` or an aggregate, as Db2 requires.
 
 ## The ORM, advanced: queries on queries, union, locks, upsert
 
@@ -378,8 +378,8 @@ $this->orm->transaction('stock', function ($orm) use ($item) {
 | `selectSub` | The value of a query selecting one column | Can use the tables of the outer query |
 | `union`, `unionAll` | Add the rows of another query (without or with duplicates) | Same number of columns; order and limit only on the first query |
 | `insertInto($table, $columns)` | Copies the rows of the query into a table | No order or limit; the values aren't validated |
-| `upsert($row, $update)` | Inserts, or updates by primary key | On MySQL it also fires on other unique keys; on DB2 it's a `MERGE` |
-| `lockForUpdate()` | Locks the rows read until the end of the transaction | Rows of tables only, no groups or unions; on DB2 the files must be journaled |
+| `upsert($row, $update)` | Inserts, or updates by primary key | On MySQL it also fires on other unique keys; on Db2 it's a `MERGE` |
+| `lockForUpdate()` | Locks the rows read until the end of the transaction | Rows of tables only, no groups or unions; on Db2 the files must be journaled |
 
 The ODBC driver doesn't do transactions yet: on IBM i the work given to `transaction()` runs without one.
 
@@ -555,10 +555,14 @@ DELETE FROM krs_users_ip_rules WHERE USER_ID = (SELECT ID FROM krs_users WHERE U
 
 **Known limits of 2.0:**
 
-- DB2 for IBM i and the ODBC driver (installer included) have not yet been tested on a real IBM i, the SQL of DB2 only on an emulation: the compatibility is the one written, not yet verified. `MERGE`, the lock, pagination, the date functions and `LISTAGG` in named queries in particular still need a test;
+- Db2 for i and the ODBC driver (installer included) have not yet been tested on a real IBM i, the SQL of Db2 only on an emulation: the compatibility is the one written, not yet verified. `MERGE`, the lock, pagination, the date functions and `LISTAGG` in named queries in particular still need a test;
 - the ODBC driver doesn't do transactions, and on IBM i transactions and `lockForUpdate()` need journaled files;
-- DB2 can't describe its tables to K-iwi: the columns come from `krs_fields`;
-- `NULL` sorts last on DB2 and first on MySQL, and the ORM doesn't change that;
+- Db2 can't describe its tables to K-iwi: the columns come from `krs_fields`;
+- `NULL` sorts last on Db2 and first on MySQL, and the ORM doesn't change that;
 - the generator doesn't write modules for tables per tenant;
 - the check at run time sees only KPDO: connections opened with `mysqli`, `PDO` or `odbc_*` are found only by `tools/check_sql.php`;
 - with the `warn` policy the log gets one line per place on every request, so a module with a lot of SQL written by hand makes it grow fast.
+
+## Trademarks
+
+IBM, IBM i and Db2 are trademarks of International Business Machines Corporation, registered in many jurisdictions worldwide. MySQL is a trademark of Oracle Corporation; MariaDB is a trademark of MariaDB plc. Other names are trademarks of their respective owners. They are used here only to say which products K-iwi works with: K-iwi is not affiliated with, sponsored or endorsed by them.

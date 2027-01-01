@@ -20,7 +20,7 @@ Questa guida spiega in parole semplici come installarla da zero e come usare le 
 
 ## Requisiti
 
-Serve un server con Apache 2.4, PHP 8.0 o superiore e un database MySQL/MariaDB oppure DB2 for IBM i raggiungibile via ODBC.
+Serve un server con Apache 2.4, PHP 8.0 o superiore e un database MySQL/MariaDB oppure Db2 for i raggiungibile via ODBC.
 
 | Componente | Requisito | Note |
 | --- | --- | --- |
@@ -28,7 +28,7 @@ Serve un server con Apache 2.4, PHP 8.0 o superiore e un database MySQL/MariaDB 
 | PHP | 8.0 o superiore | Sviluppato e provato su PHP 8.4 |
 | Estensioni PHP | `mysqli` per MySQL/MariaDB, `pdo_odbc` per ODBC; `zlib` e `iconv` | `zlib` e `iconv` servono per ZIP, fogli di calcolo, PDF e compressione |
 | Database | MySQL o MariaDB (provato su MariaDB 11.8) | Charset `utf8mb4` |
-| Database alternativo | DB2 for IBM i 7.1 o superiore via ODBC | L'ORM scrive l'SQL di DB2; le prove finora sono su un'emulazione, non su un IBM i reale |
+| Database alternativo | Db2 for i (IBM i 7.1 o superiore) via ODBC | L'ORM scrive l'SQL di Db2; le prove finora sono su un'emulazione, non su un IBM i reale |
 
 Lo scheduler lanciato da riga di comando richiede `exec()` abilitata in PHP (`popen()` su Windows).
 
@@ -183,7 +183,7 @@ L'amministrazione (`admin.php`) gestisce chi entra e cosa vede: utenti, gruppi c
 | Sistema > Temi | Attiva il tema del sito o dell'admin e segnala i file che mancano |
 | Sistema > Lingue | Aggiunge e modifica le lingue; i testi viaggiano come un unico file JSON da scaricare, tradurre e ricaricare |
 | Strumenti > Generatore | Scrive un modulo CRUD per una tabella registrata |
-| Strumenti > Importa Tabelle | Registra connessioni ad altri database (con il dialetto: MySQL o DB2 for i) e le loro tabelle |
+| Strumenti > Importa Tabelle | Registra connessioni ad altri database (con il dialetto: MySQL o Db2 for i) e le loro tabelle |
 | Strumenti > Backup / Ripristino | Salva e ripristina le tabelle del database del framework |
 | Strumenti > Log errori | Mostra `logs/error.txt` |
 
@@ -241,7 +241,7 @@ Un controller senza alcun programma registrato è rifiutato, salvo i metodi `'lo
 
 `$this->schema` descrive ogni tabella registrata in `krs_tables`, con la struttura letta dal database su cui la tabella sta davvero; l'ORM lavora solo su tabelle registrate.
 
-**Registrare una tabella.** Le tabelle del framework e quelle create dagli installer sono già registrate. Le altre si registrano da **Strumenti > Importa Tabelle**, che aggiunge anche la connessione (`krs_databases`) quando la tabella sta su un altro database. Ogni connessione ha un dialetto: `mysql` per MySQL/MariaDB, `db2i` per DB2 for IBM i.
+**Registrare una tabella.** Le tabelle del framework e quelle create dagli installer sono già registrate. Le altre si registrano da **Strumenti > Importa Tabelle**, che aggiunge anche la connessione (`krs_databases`) quando la tabella sta su un altro database. Ogni connessione ha un dialetto: `mysql` per MySQL/MariaDB, `db2i` per Db2 for i.
 
 ```php
 $t = $this->schema->table('ordini');          // null se non registrata
@@ -268,7 +268,7 @@ Le regole disponibili sono `required`, `email`, `url`, `integer`, `numeric`, `da
 
 ## L'ORM: leggere e scrivere righe
 
-`$this->orm` legge e scrive le righe delle tabelle registrate senza scrivere SQL, e produce l'SQL giusto per MySQL/MariaDB o per DB2 for i: lo stesso model funziona su entrambi. Le righe sono semplici array colonna => valore.
+`$this->orm` legge e scrive le righe delle tabelle registrate senza scrivere SQL, e produce l'SQL giusto per MySQL/MariaDB o per Db2 for i: lo stesso model funziona su entrambi. Le righe sono semplici array colonna => valore.
 
 **Una tabella, per chiave o per condizione:**
 
@@ -338,7 +338,7 @@ $this->orm->transaction('ordini', function ($orm) use ($ordine, $righe) {
 - ogni riga è validata prima di `insert()` e `update()`, e le tabelle in sola lettura non si scrivono;
 - l'ORM non controlla i permessi: lo fa il controller;
 - tutte le tabelle di una query devono stare sullo stesso server;
-- quello che si seleziona sta in `groupBy()` o è un aggregato, come richiede DB2.
+- quello che si seleziona sta in `groupBy()` o è un aggregato, come richiede Db2.
 
 ## L'ORM avanzato: query su query, union, lock, upsert
 
@@ -378,8 +378,8 @@ $this->orm->transaction('giacenze', function ($orm) use ($art) {
 | `selectSub` | Il valore di una query che seleziona una colonna | Può usare le tabelle della query esterna |
 | `union`, `unionAll` | Aggiunge le righe di un'altra query (senza o con i doppioni) | Stesso numero di colonne; ordine e limite solo sulla prima query |
 | `insertInto($tabella, $colonne)` | Copia le righe della query in una tabella | Nessun ordine o limite; i valori non vengono validati |
-| `upsert($riga, $aggiorna)` | Inserisce o aggiorna per chiave primaria | Su MySQL scatta anche su altre chiavi uniche; su DB2 è un `MERGE` |
-| `lockForUpdate()` | Blocca le righe lette fino alla fine della transazione | Solo righe di tabelle, niente gruppi o union; su DB2 i file devono essere sotto journal |
+| `upsert($riga, $aggiorna)` | Inserisce o aggiorna per chiave primaria | Su MySQL scatta anche su altre chiavi uniche; su Db2 è un `MERGE` |
+| `lockForUpdate()` | Blocca le righe lette fino alla fine della transazione | Solo righe di tabelle, niente gruppi o union; su Db2 i file devono essere sotto journal |
 
 Il driver ODBC non gestisce ancora le transazioni: su IBM i il lavoro passato a `transaction()` gira senza transazione.
 
@@ -555,10 +555,14 @@ DELETE FROM krs_users_ip_rules WHERE USER_ID = (SELECT ID FROM krs_users WHERE U
 
 **Limiti noti della 2.0:**
 
-- DB2 for IBM i e il driver ODBC (installer compreso) non sono ancora stati provati su un IBM i reale, l'SQL di DB2 solo su un'emulazione: la compatibilità è quella scritta, non ancora verificata. In particolare vanno provati `MERGE`, il lock, la paginazione, le funzioni sulle date e `LISTAGG` nelle query con nome;
+- Db2 for i e il driver ODBC (installer compreso) non sono ancora stati provati su un IBM i reale, l'SQL di Db2 solo su un'emulazione: la compatibilità è quella scritta, non ancora verificata. In particolare vanno provati `MERGE`, il lock, la paginazione, le funzioni sulle date e `LISTAGG` nelle query con nome;
 - il driver ODBC non gestisce le transazioni, e su IBM i transazioni e `lockForUpdate()` richiedono file sotto journal;
-- DB2 non descrive le sue tabelle a K-iwi: le colonne vengono da `krs_fields`;
-- `NULL` viene ordinato in fondo su DB2 e in cima su MySQL, e l'ORM non lo uniforma;
+- Db2 non descrive le sue tabelle a K-iwi: le colonne vengono da `krs_fields`;
+- `NULL` viene ordinato in fondo su Db2 e in cima su MySQL, e l'ORM non lo uniforma;
 - il generatore non scrive moduli per tabelle per azienda;
 - il controllo a runtime vede solo KPDO: connessioni aperte con `mysqli`, `PDO` o `odbc_*` le trova solo `tools/check_sql.php`;
 - con la policy `warn` il log riceve una riga per punto a ogni richiesta, quindi un modulo con molto SQL scritto a mano lo fa crescere in fretta.
+
+## Marchi
+
+IBM, IBM i e Db2 sono marchi di International Business Machines Corporation, registrati in molti paesi. MySQL è un marchio di Oracle Corporation; MariaDB è un marchio di MariaDB plc. Gli altri nomi sono marchi dei rispettivi proprietari. Sono citati solo per dire con quali prodotti K-iwi funziona: K-iwi non è affiliato, sponsorizzato né approvato da loro.

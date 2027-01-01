@@ -271,7 +271,7 @@ final class OrmMysqlDialect extends OrmDialect {
 }
 
 /**
- * DB2 for IBM i (through ODBC, the IBM i Access driver). Written for 7.1
+ * Db2 for i (through ODBC, the IBM i Access driver). Written for 7.1
  * and later, without what came with the later Technology Refreshes:
  * pagination with ROW_NUMBER() (OFFSET ... FETCH needs 7.1 TR11).
  */
@@ -316,7 +316,7 @@ final class OrmDb2iDialect extends OrmDialect {
 			case 'DAYS_BETWEEN':
 				return '(DAYS(' . $args[1]['sql'] . ') - DAYS(' . $args[0]['sql'] . '))';
 			case 'SECONDS_BETWEEN':
-				// exact (TIMESTAMPDIFF() of DB2 estimates)
+				// exact (TIMESTAMPDIFF() of Db2 estimates)
 				return '((DAYS(' . $args[1]['sql'] . ') - DAYS(' . $args[0]['sql'] . ')) * 86400 + MIDNIGHT_SECONDS(' . $args[1]['sql'] . ') - MIDNIGHT_SECONDS(' . $args[0]['sql'] . '))';
 			case 'AVG':
 				// the average of whole numbers is a whole number here, a
@@ -482,7 +482,7 @@ final class OrmDb2iDialect extends OrmDialect {
 				return 'VARCHAR(' . ($length > 0 ? $length : 32000) . ')';
 		}
 
-		throw new OrmException("upsert(): column {$field->getName()} of type {$field->getType()} isn't supported on DB2 for i");
+		throw new OrmException("upsert(): column {$field->getName()} of type {$field->getType()} isn't supported on Db2 for i");
 	}
 
 	// CHAR columns come back padded with blanks: as on MySQL, without them

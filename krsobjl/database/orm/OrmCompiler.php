@@ -388,7 +388,7 @@ final class OrmCompiler {
 		return array('sql' => $sql, 'agg' => $agg, 'refs' => $refs);
 	}
 
-	// a number compared with a text that isn't one: DB2 refuses it, MySQL
+	// a number compared with a text that isn't one: Db2 refuses it, MySQL
 	// answers something; refused here for both
 	private function comparable(array $left, array $right, array $leftNode, array $rightNode) {
 		foreach (array(array($left, $rightNode), array($right, $leftNode)) as $pair) {

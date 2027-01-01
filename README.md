@@ -114,12 +114,12 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
     aggregates (`count`, `sum`, `avg`, `min`, `max`), a short list of
     functions, `update`/`delete` by condition, `increment`;
     `OrmTable::insertMany()` and `$this->orm->transaction()`. The SQL is
-    written for the database the tables are on: MySQL/MariaDB, or DB2 for
-    IBM i (7.1 and later) through ODBC, declared on the connection
+    written for the database the tables are on: MySQL/MariaDB, or Db2 for i
+    (IBM i 7.1 and later) through ODBC, declared on the connection
     (`krs_databases.DIALECT`, Admin > Tools > Import Tables, or
     `setDatabaseOptions()`). All the tables of a query must be on the same
-    server (see [Queries](#queries)). DB2 for IBM i and the ODBC driver
-    are supported on paper, not yet tested on a real IBM i (the SQL of DB2
+    server (see [Queries](#queries)). Db2 for i and the ODBC driver
+    are supported on paper, not yet tested on a real IBM i (the SQL of Db2
     only on an emulation).
   - Queries: joins on any conditions (`join('types t', function ($on) {
     ... })`), whole conditions (`where("o.TOTAL > o.PAID OR o.NOTE IS
@@ -132,7 +132,7 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
     `joinSub()`, `leftJoinSub()`), a subquery as a column (`selectSub()`),
     `union()` and `unionAll()`, `lockForUpdate()`, `insertInto()` (INSERT
     ... SELECT) and `OrmTable::upsert()` (insert or change by primary key;
-    MERGE on DB2 for i).
+    MERGE on Db2 for i).
   - SQL policy: a module can be kept from writing SQL by hand
     (`sql.policy.<module> = "strict"` in `config/local.ini`; `warn`, the
     default, logs it, `legacy` allows it silently). Its SQL then goes through the ORM, or through
@@ -697,7 +697,7 @@ primary key, or column => value when it has more columns.
 `$this->orm->query()` reads any number of tables, of the same server,
 with joins, groups and aggregates, still without SQL. The model asks for
 what it needs; the ORM writes the SQL of the database the tables are on, so
-the same model works on MySQL/MariaDB and on DB2 for IBM i:
+the same model works on MySQL/MariaDB and on Db2 for i:
 
 ```php
 $rows = $this->orm->query('orders o')                 // table and the name the query calls it
@@ -799,7 +799,7 @@ $this->orm->transaction('stock', function ($orm) use ($item) {
   the SQL without being checked. The words of the language (`AND`, `OR`,
   `NOT`, `IS`, `IN`, `LIKE`, `BETWEEN`, `CASE`, `WHEN`, `THEN`, `ELSE`,
   `END`, `AS`, `DISTINCT`, `NULL`) can't be column names in an expression.
-  A number compared with a text that isn't one throws `OrmException` (DB2
+  A number compared with a text that isn't one throws `OrmException` (Db2
   refuses it).
 - **Values from PHP**: `$this->orm->expr($text, ...$values)` puts each
   value in place of a `?` of the expression, bound: in `select()` (with
@@ -810,7 +810,7 @@ $this->orm->transaction('stock', function ($orm) use ($item) {
   all the columns of all the tables (a name repeated in a joined table:
   the first table's).
 - **Groups**: what's selected is either in `groupBy()` or an aggregate,
-  as DB2 requires: MySQL would otherwise give any row's value.
+  as Db2 requires: MySQL would otherwise give any row's value.
 - **One server per query**: all the tables of a query, its subqueries
   included, must be on connections of `krs_databases` with the same driver,
   host, port, user and dialect (`OrmException` otherwise, naming the tables
@@ -835,7 +835,7 @@ $this->orm->transaction('stock', function ($orm) use ($item) {
   `count()` and `first()` work; `sum()` and the like on the whole: read the
   union with `fromSub()`.
 - **Locks**: `lockForUpdate()` locks the rows read by `get()` or `first()`
-  until the end of the transaction (MySQL `FOR UPDATE`; DB2 for i `WITH RS
+  until the end of the transaction (MySQL `FOR UPDATE`; Db2 for i `WITH RS
   USE AND KEEP EXCLUSIVE LOCKS`, which needs the files to be journaled).
   Only on rows of tables: no distinct, groups, aggregates, union or query
   read as a table.
@@ -849,7 +849,7 @@ $this->orm->transaction('stock', function ($orm) use ($item) {
   `insert()`, the whole key given; returns the key. One statement: `INSERT
   ... ON DUPLICATE KEY UPDATE` on MySQL (which also fires on a clash with
   another unique key: use it on tables whose only unique key is the
-  primary one), `MERGE` on DB2 for i.
+  primary one), `MERGE` on Db2 for i.
 - **Changes by condition**: `update()`, `increment()`, `delete()` work on
   one table, without joins, order or limit (a condition with a subquery
   instead). Without conditions they refuse, unless `allRows()` is called
@@ -864,7 +864,7 @@ $this->orm->transaction('stock', function ($orm) use ($item) {
 - `toSql()` gives the SELECT as it would be sent, with its values.
 
 The SQL dialect of a connection is its `krs_databases.DIALECT`: `mysql`
-(MySQL and MariaDB, the default for the `mysql` driver) or `db2i` (DB2 for
+(MySQL and MariaDB, the default for the `mysql` driver) or `db2i` (Db2 for
 IBM i, through ODBC with the IBM i Access driver; an ODBC connection has to
 declare it). Admin > Tools > Import Tables asks for it with the connection,
 or:
@@ -873,7 +873,7 @@ or:
 $this->schema->setDatabaseOptions($this->schema->databaseId('erp'), array('dialect' => 'db2i'));
 ```
 
-On DB2 for IBM i the ORM writes SQL that works from 7.1 on: pages are made
+On Db2 for i the ORM writes SQL that works from 7.1 on: pages are made
 with `ROW_NUMBER()` (`OFFSET ... FETCH` came with 7.1 TR11), the first
 rows with `FETCH FIRST n ROWS ONLY`; `CHAR` columns come back without the
 blanks that fill them, as on MySQL; the average of whole numbers and their
@@ -881,11 +881,11 @@ division keep the decimals, as on MySQL; `GREATEST`/`LEAST` are the scalar
 `MAX`/`MIN`, dates move with labelled durations (`+ (n) DAYS`), and
 `SECONDS_BETWEEN` is exact (`DAYS` and `MIDNIGHT_SECONDS`, not the estimate
 of `TIMESTAMPDIFF`); `upsert()` is a `MERGE` with typed values (7.1 and
-later). `NULL` sorts last in ascending order on DB2 and first on MySQL:
+later). `NULL` sorts last in ascending order on Db2 and first on MySQL:
 the ORM doesn't change that. Functions of MySQL only (`GROUP_CONCAT`, `RAND`...)
 aren't in the list. Names are written in double quotes,
 so they must be registered as the system has them (usually in capitals).
-DB2 can't describe its tables to K-iwi yet: their columns come from
+Db2 can't describe its tables to K-iwi yet: their columns come from
 `krs_fields`.
 
 #### Tables per tenant
@@ -1234,5 +1234,14 @@ before deploying to production in general):
   also when the code calls `form.submit()`. A page that doesn't load
   `kajax.js` has to add the field itself, with the value of
   `csrf_token($this->session)`. Calls made with an API key don't need it.
+
+## Trademarks
+
+IBM, IBM i and Db2 are trademarks of International Business Machines
+Corporation, registered in many jurisdictions worldwide. MySQL is a
+trademark of Oracle Corporation; MariaDB is a trademark of MariaDB plc.
+Other names are trademarks of their respective owners. They are used here
+only to say which products K-iwi works with: K-iwi is not affiliated with,
+sponsored or endorsed by them.
 
 Enjoy!

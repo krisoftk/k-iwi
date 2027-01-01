@@ -95,7 +95,7 @@ class ControllerAdminToolImportTables extends Controller {
 		}
 
 		// the SQL dialects of the ORM (OrmDialect)
-		$this->data['dialects'] = array('mysql' => 'MySQL / MariaDB', 'db2i' => 'DB2 for IBM i');
+		$this->data['dialects'] = array('mysql' => 'MySQL / MariaDB', 'db2i' => 'Db2 for i');
 
 		$this->data['databases']   = $this->model_admin_tool_generator->getDatabases();
 		$this->data['database_id'] = isset($this->request->post['database_id']) ? $this->request->post['database_id'] : '0';

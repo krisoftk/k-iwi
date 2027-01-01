@@ -176,7 +176,7 @@ final class OrmQuery extends OrmConditions {
 	/**
 	 * The rows read by get() and first() are locked until the end of the
 	 * transaction (see Orm::transaction()): nobody else changes or locks
-	 * them meanwhile. MySQL: FOR UPDATE; DB2 for i: WITH RS USE AND KEEP
+	 * them meanwhile. MySQL: FOR UPDATE; Db2 for i: WITH RS USE AND KEEP
 	 * EXCLUSIVE LOCKS (the files journaled). Only for the rows of tables:
 	 * no distinct, groups, aggregates, union or query read as a table.
 	 */

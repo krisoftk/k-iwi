@@ -256,7 +256,7 @@ class ODBCStatement implements iStatement {
 	
 	/**
 	 * From the $n-th row (0 = the first), at most $m rows. Not written into
-	 * the query, whose syntax differs from database to database (and on DB2
+	 * the query, whose syntax differs from database to database (and on Db2
 	 * for IBM i from version to version): the first $n rows are read and
 	 * dropped, and the reading stops after $m. Call it before execute().
 	 * The ORM pages in the query itself (see OrmDialect).

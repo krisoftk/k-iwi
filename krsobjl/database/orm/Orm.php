@@ -24,7 +24,7 @@
  * the table's structure before it goes into SQL, every value is bound, and
  * every row is validated (FieldSchema::validate()) before it's written.
  * The SQL is written for the database the tables are on (OrmDialect:
- * MySQL/MariaDB, DB2 for IBM i), so the same code runs on either. Rows are
+ * MySQL/MariaDB, Db2 for i), so the same code runs on either. Rows are
  * plain arrays, as everywhere else in K-iwi.
  *
  * Tables per tenant (one set of tables for each company, customer...: see

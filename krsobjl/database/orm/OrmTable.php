@@ -202,7 +202,7 @@ final class OrmTable {
 	 * Adds the row or, when one with the same primary key is there, changes
 	 * it: the columns $update of $row (by default all the ones given that
 	 * aren't of the key; array(): none, the row stays as it is). One
-	 * statement (MySQL: INSERT ... ON DUPLICATE KEY UPDATE, DB2 for i:
+	 * statement (MySQL: INSERT ... ON DUPLICATE KEY UPDATE, Db2 for i:
 	 * MERGE). The row is validated as for insert(), and gives every column
 	 * of the primary key. Returns its key, as insert() does.
 	 *

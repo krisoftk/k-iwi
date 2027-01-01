@@ -99,3 +99,13 @@ This list was compiled by inspecting the license header (or accompanying
 README/LICENSE file) of each bundled component as of this repository
 snapshot. If you add, update or remove a bundled library, please keep this
 file in sync.
+
+Trademarks
+----------
+
+IBM, IBM i and Db2 are trademarks of International Business Machines
+Corporation, registered in many jurisdictions worldwide. MySQL is a
+trademark of Oracle Corporation; MariaDB is a trademark of MariaDB plc.
+Other names are trademarks of their respective owners. They are used here
+only to say which products K-iwi works with: K-iwi is not affiliated with,
+sponsored or endorsed by them.
