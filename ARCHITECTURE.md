@@ -58,7 +58,7 @@ Each entry point defines `KIWI_AREA` (`site`, `admin`, `cli`, `install`) and req
    `audit_log()`, trusted-proxy handling, `is_admin_host()`, fatal error handlers).
 2. `krsobjl/common/bootstrap.php`: `load_library()` requires **every** library listed in
    `krsobjl/common/all_libraries.php`. There is no autoloader.
-3. Registry services, in this order: `load`, `config` (loads `config/config.ini`, then `config/local.ini` over it), `db` (KPDO,
+3. Registry services, in this order: `load`, `config` (loads `config/config.ini`, then `config/local.ini` over it; a file missing, unreadable or malformed stops with exit 1 on CLI, HTTP 500 on the web), `db` (KPDO,
    from `[database]`), `url`, `log`, `request`, `response` (+ security headers: CSP, XFO, HSTS),
    `session` (`SessionDB` if `setting.use_session_db`, otherwise `SessionCookie`), `auth`, `document`, `user`.
    `schema` (`SchemaRepository`) right after `db` (site, admin, CLI): lazy, no query until used.

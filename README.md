@@ -155,7 +155,10 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
     read after `config/config.ini` with its keys winning: the installer and
     Admin > Settings write there, `config.ini` only holds the defaults (no
     database credentials). `local.ini`, its copies and the database backups
-    are written without access for the other users of the server. See
+    are written without access for the other users of the server, so the
+    tools in `tools/` run as the web server's user (`sudo -u www-data …`);
+    a settings file missing or unreadable stops them with exit code 1 (HTTP
+    500 on the web) and says which file and user. See
     [Upgrading](#from-1x-to-20).
   - The version is defined once (`krsobjl/system/globals.php`), shown in
     the admin's footer. Dates of registration and last visit as
@@ -261,7 +264,8 @@ the manual: [Installing from scratch](krsobjd/en_MANUAL.md#installing-from-scrat
 
 3. **Have an empty database** and a user that can use it. With MySQL/MariaDB
    use the `utf8mb4` charset. If the user may create databases, the
-   installer can create it. For instance:
+   installer can create it. For instance (put your own password in place of
+   `a-strong-password`):
 
    ```sql
    CREATE DATABASE kiwi CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;

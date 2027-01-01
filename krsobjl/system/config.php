@@ -47,18 +47,50 @@ class Config {
 	private function loadFile($file, $filename) {
 		if (!file_exists($file)) {
 			trigger_error('Error: Could not load config ' . $filename . '!');
-			exit();
+			$this->fail('Error: config/' . $filename . '.ini not found');
+		}
+
+		if (!is_readable($file)) {
+			$this->fail('Error: config/' . $filename . '.ini can\'t be read by this user (' . $this->processUser() . ')');
 		}
 
 		$values = @parse_ini_file($file, false);
 
 		if ($values === false) {
-			die('Errore nel file di configurazione ' . $filename . '.ini');
+			$this->fail('Error: config/' . $filename . '.ini has a syntax error');
 		}
 
 		foreach ($values as $key => $value) {
 			$this->items[$key] = $value;
 		}
+	}
+
+	// Without its settings nothing can run: stop with a failure that scripts
+	// and monitoring see (exit code 1 on the command line, HTTP 500 on the web).
+	private function fail($message) {
+		if (PHP_SAPI === 'cli') {
+			fwrite(STDERR, $message . PHP_EOL);
+			exit(1);
+		}
+
+		if (!headers_sent()) {
+			http_response_code(500);
+			header('Content-Type: text/plain; charset=utf-8');
+		}
+
+		exit($message);
+	}
+
+	private function processUser() {
+		if (function_exists('posix_geteuid') && function_exists('posix_getpwuid')) {
+			$user = posix_getpwuid(posix_geteuid());
+
+			if (isset($user['name'])) {
+				return $user['name'];
+			}
+		}
+
+		return get_current_user();
 	}
 }
 ?>

@@ -79,7 +79,7 @@ During development, if you use the code generator, do the same for `krsobjm/` to
 
 ### 4. Create the database and its user
 
-Open MariaDB's console with `sudo mariadb` and type (choose your own password):
+Open MariaDB's console with `sudo mariadb` and type the lines below, after replacing `a-strong-password` with the password you choose: MariaDB doesn't ask for it, it is the one written in the command. Keep it at hand for the installer.
 
 ```sql
 CREATE DATABASE kiwi CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
@@ -134,7 +134,7 @@ Until the installer has run, whoever opens the site installs K-iwi and chooses t
 
 **Where the settings are.** `config/config.ini` holds the defaults and is versioned: it's never written to. `config/local.ini`, written by the installer and by **System > Settings**, holds the values of this installation, database password included, and is not versioned (`.gitignore`): a key of `local.ini` wins over the same key of `config.ini`. So `git pull` updates the defaults without conflicts with your settings. Every key of `config.ini` can be set in `local.ini` too, also by hand.
 
-**Final checks.** The two pages `https://k-iwi.example.com/` and `https://k-iwi.example.com/admin.php` answer, `logs/error.txt` has no new errors, and `cd /var/www/k-iwi && php tools/check_sql.php` ends without errors (exit code 0).
+**Final checks.** The two pages `https://k-iwi.example.com/` and `https://k-iwi.example.com/admin.php` answer, `logs/error.txt` has no new errors, and `cd /var/www/k-iwi && sudo -u www-data php tools/check_sql.php` ends without errors (exit code 0). The command line tools (`tools/`) are run as the web server's user: `config/local.ini` is readable only by it, and as another user they stop with "can't be read by this user" and exit code 1.
 
 ## Upgrading an existing installation
 
@@ -145,7 +145,7 @@ php tools/upgrade.php --database=<name>            # report only
 php tools/upgrade.php --database=<name> --apply    # report and upgrade
 ```
 
-Try it on a copy first, and take a backup before running it on the real database. On a copy, `--repoint=<original>` is needed: otherwise the rows of `krs_databases` still point to the original and `--apply` refuses to start.
+Run it as the web server's user (`sudo -u www-data php tools/upgrade.php …`), the one that can read `config/local.ini`. Try it on a copy first, and take a backup before running it on the real database. On a copy, `--repoint=<original>` is needed: otherwise the rows of `krs_databases` still point to the original and `--apply` refuses to start.
 
 **From 1.x to 2.0**, `upgrade.php`:
 
