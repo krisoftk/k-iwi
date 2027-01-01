@@ -118,7 +118,9 @@ their licenses are listed in [NOTICE.txt](NOTICE.txt).
     IBM i (7.1 and later) through ODBC, declared on the connection
     (`krs_databases.DIALECT`, Admin > Tools > Import Tables, or
     `setDatabaseOptions()`). All the tables of a query must be on the same
-    server (see [Queries](#queries)).
+    server (see [Queries](#queries)). DB2 for IBM i and the ODBC driver
+    are supported on paper, not yet tested on a real IBM i (the SQL of DB2
+    only on an emulation).
   - Queries: joins on any conditions (`join('types t', function ($on) {
     ... })`), whole conditions (`where("o.TOTAL > o.PAID OR o.NOTE IS
     NULL")`), `CASE`, `IF()`, `CAST()`, more functions (`IFNULL`, `NULLIF`,

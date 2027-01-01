@@ -555,7 +555,7 @@ DELETE FROM krs_users_ip_rules WHERE USER_ID = (SELECT ID FROM krs_users WHERE U
 
 **Known limits of 2.0:**
 
-- DB2 for IBM i has been tested on an emulation: `MERGE`, the lock, pagination, the date functions and `LISTAGG` in named queries still need a test on a real IBM i;
+- DB2 for IBM i and the ODBC driver (installer included) have not yet been tested on a real IBM i, the SQL of DB2 only on an emulation: the compatibility is the one written, not yet verified. `MERGE`, the lock, pagination, the date functions and `LISTAGG` in named queries in particular still need a test;
 - the ODBC driver doesn't do transactions, and on IBM i transactions and `lockForUpdate()` need journaled files;
 - DB2 can't describe its tables to K-iwi: the columns come from `krs_fields`;
 - `NULL` sorts last on DB2 and first on MySQL, and the ORM doesn't change that;
